@@ -4,47 +4,74 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Login - Smart Village Connect</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body class="login-page">
 
-  <header>
-    <div class="topbar container">
-      <a href="index.html" class="brand">
-        <span class="dot" title="live indicator"></span>
+  <div class="login-shell">
+    <aside class="login-brand-pane">
+      <a href="index.html" class="brand-wordmark">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10h14V10"/><path d="M9 20v-6h6v6"/></svg>
+        </span>
         Smart Village Connect
       </a>
-    </div>
-  </header>
 
-  <div class="container">
-    <div class="login-box">
-      <h2>Welcome Back</h2>
-
-      <form id="login-form">
-        <div class="form-group">
-          <label>Email</label>
-          <input type="email" id="login-email" required placeholder="admin@village.gov.in" />
-        </div>
-        <div class="form-group">
-          <label>Password</label>
-          <input type="password" id="login-password" required />
-        </div>
-        <div id="login-error" style="display:none; color: var(--danger); font-size: 0.9rem; margin-bottom: 12px;"></div>
-        <button type="submit" class="btn btn-primary" style="width: 100%;">Login</button>
-      </form>
-
-      <div class="role-hint">
-        <strong>Demo accounts:</strong><br>
-        • Platform Admin: admin@village.gov.in / admin123<br>
-        • Village Admin: village@greenvalley.in / village123<br>
-        • Resident: resident@greenvalley.in / resident123
+      <div class="login-brand-copy">
+        <h1>Connected governance for every village.</h1>
+        <p>
+          Access your village directory, report civic infrastructure issues, coordinate voluntary
+          blood donors, and publish local employment opportunities from a unified workspace.
+        </p>
       </div>
 
-      <p style="margin-top: 16px; font-size: 0.85rem; color: var(--muted); text-align: center;">
-        Don't have an account? Contact your platform administrator.
-      </p>
-    </div>
+      <div class="login-brand-foot">
+        Smart Village Connect &middot; Phase 2 Prototype
+      </div>
+    </aside>
+
+    <main class="login-form-pane">
+      <div class="login-box">
+        <h2>Sign in to your account</h2>
+        <p class="login-box-sub">Enter your credentials or select a demo account below.</p>
+
+        <form id="login-form">
+          <div class="form-group">
+            <label for="login-email">Email</label>
+            <input type="email" id="login-email" required placeholder="admin@village.gov.in" autocomplete="email" />
+          </div>
+          <div class="form-group">
+            <label for="login-password">Password</label>
+            <input type="password" id="login-password" required placeholder="Enter your password" autocomplete="current-password" />
+          </div>
+          <div id="login-error" class="form-error" style="display:none;"></div>
+          <button type="submit" class="btn btn-primary" style="width: 100%;">Login</button>
+        </form>
+
+        <div class="demo-accounts-box">
+          <div class="demo-accounts-title">Demo accounts (click to fill)</div>
+          <button type="button" class="demo-account-btn" onclick="fillDemoCredentials('admin@village.gov.in', 'admin123')">
+            <span class="demo-account-role">Platform Admin</span>
+            <span class="demo-account-creds">admin@village.gov.in / admin123</span>
+          </button>
+          <button type="button" class="demo-account-btn" onclick="fillDemoCredentials('village@greenvalley.in', 'village123')">
+            <span class="demo-account-role">Village Admin</span>
+            <span class="demo-account-creds">village@greenvalley.in / village123</span>
+          </button>
+          <button type="button" class="demo-account-btn" onclick="fillDemoCredentials('resident@greenvalley.in', 'resident123')">
+            <span class="demo-account-role">Resident</span>
+            <span class="demo-account-creds">resident@greenvalley.in / resident123</span>
+          </button>
+        </div>
+
+        <p class="hint" style="margin-top: 16px; text-align: center;">
+          Don't have an account? Contact your platform administrator.
+        </p>
+      </div>
+    </main>
   </div>
 
   <script src="auth.js"></script>

@@ -33,6 +33,12 @@ const DEMO_USERS = [
   }
 ];
 
+const ROLE_LABELS = {
+  platform_admin: 'Platform Admin',
+  village_admin: 'Village Admin',
+  resident: 'Resident'
+};
+
 // ------------------------------------------------------------------
 // SESSION HELPERS
 // ------------------------------------------------------------------
@@ -66,7 +72,7 @@ function login(email, password) {
 
 function logout() {
   clearSession();
-  showToast('Logged out');
+  showToast('Signed out');
   redirectToLogin();
 }
 
@@ -86,10 +92,8 @@ function isResident() { return getRole() === 'resident'; }
 // PAGE ACCESS CONTROL
 // ------------------------------------------------------------------
 
-// Pages that require login
 const PROTECTED_PAGES = ['home', 'directory', 'issues', 'blood', 'jobs', 'admin'];
 
-// Pages that require specific roles
 const ROLE_PAGES = {
   admin: ['platform_admin', 'village_admin']
 };
@@ -101,13 +105,11 @@ const ROLE_PAGES = {
 function requireAccess(allowedRoles = null) {
   const session = getSession();
 
-  // Not logged in -> send to login
   if (!session) {
     redirectToLogin();
     return false;
   }
 
-  // Role check
   if (allowedRoles && !allowedRoles.includes(session.role)) {
     showToast('You do not have permission to view this page.');
     redirectToHome();
@@ -138,32 +140,34 @@ function renderUserChip() {
   const session = getSession();
 
   if (!session) {
-    // Not logged in
     if (chip) chip.style.display = 'none';
     if (authBtn) {
-      authBtn.textContent = 'Login';
+      authBtn.textContent = 'Sign In';
       authBtn.onclick = () => { window.location.href = 'login.html'; };
-      authBtn.style.display = 'inline-block';
+      authBtn.style.display = 'inline-flex';
     }
-    if (loginLink) loginLink.style.display = 'inline-block';
+    if (loginLink) loginLink.style.display = 'inline-flex';
     if (logoutBtn) logoutBtn.style.display = 'none';
+
+    roleBadges.forEach(el => {
+      el.style.display = 'none';
+    });
     return;
   }
 
-  // Logged in
+  const roleLabel = ROLE_LABELS[session.role] || session.role;
   if (chip) {
-    chip.textContent = session.name;
+    chip.textContent = `${session.name} · ${roleLabel}`;
     chip.style.display = 'inline-block';
   }
   if (authBtn) {
-    authBtn.textContent = 'Logout';
+    authBtn.textContent = 'Sign Out';
     authBtn.onclick = logout;
-    authBtn.style.display = 'inline-block';
+    authBtn.style.display = 'inline-flex';
   }
   if (loginLink) loginLink.style.display = 'none';
-  if (logoutBtn) logoutBtn.style.display = 'inline-block';
+  if (logoutBtn) logoutBtn.style.display = 'inline-flex';
 
-  // Show role badges for elements that match user's role
   roleBadges.forEach(el => {
     const allowed = el.getAttribute('data-role').split(',').map(r => r.trim());
     el.style.display = allowed.includes(session.role) ? '' : 'none';
@@ -184,6 +188,31 @@ function showToast(message) {
 }
 
 // ------------------------------------------------------------------
+// SIDEBAR MOBILE DRAWER
+// ------------------------------------------------------------------
+
+function initSidebarDrawer() {
+  const menuBtn = document.getElementById('mobile-menu-btn');
+  const sidebar = document.getElementById('app-sidebar');
+  const backdrop = document.getElementById('sidebar-backdrop');
+  if (!menuBtn || !sidebar || !backdrop) return;
+
+  const closeDrawer = () => {
+    sidebar.classList.remove('open');
+    backdrop.classList.remove('open');
+    menuBtn.setAttribute('aria-expanded', 'false');
+  };
+
+  menuBtn.addEventListener('click', () => {
+    const isOpen = sidebar.classList.toggle('open');
+    backdrop.classList.toggle('open', isOpen);
+    menuBtn.setAttribute('aria-expanded', String(isOpen));
+  });
+
+  backdrop.addEventListener('click', closeDrawer);
+}
+
+// ------------------------------------------------------------------
 // LOGIN PAGE HANDLER
 // ------------------------------------------------------------------
 
@@ -200,7 +229,8 @@ function handleLoginForm(event) {
   }
 
   if (login(email, password)) {
-    showToast('Login successful');
+    errorEl.style.display = 'none';
+    showToast('Signed in successfully');
     redirectToHome();
   } else {
     errorEl.textContent = 'Invalid email or password.';
@@ -208,24 +238,31 @@ function handleLoginForm(event) {
   }
 }
 
+function fillDemoCredentials(email, password) {
+  const emailEl = document.getElementById('login-email');
+  const passEl = document.getElementById('login-password');
+  const errorEl = document.getElementById('login-error');
+  if (emailEl) emailEl.value = email;
+  if (passEl) passEl.value = password;
+  if (errorEl) errorEl.style.display = 'none';
+}
+
 // ------------------------------------------------------------------
 // INIT (runs immediately since script loads at end of <body>)
 // ------------------------------------------------------------------
 
 renderUserChip();
+initSidebarDrawer();
 
-// If on login page, wire up the form
 const loginForm = document.getElementById('login-form');
 if (loginForm) {
   loginForm.addEventListener('submit', handleLoginForm);
 }
 
-// Auto-redirect logged-in users away from login page
 if (window.location.pathname.includes('login.html') && isLoggedIn()) {
   redirectToHome();
 }
 
-// Expose globally for inline HTML handlers
 window.requireAccess = requireAccess;
 window.isLoggedIn = isLoggedIn;
 window.getUser = getUser;
@@ -235,3 +272,5 @@ window.isVillageAdmin = isVillageAdmin;
 window.isResident = isResident;
 window.renderUserChip = renderUserChip;
 window.logout = logout;
+window.fillDemoCredentials = fillDemoCredentials;
+window.showToast = showToast;

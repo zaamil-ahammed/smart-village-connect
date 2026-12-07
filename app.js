@@ -38,6 +38,12 @@ function showToast(message) {
   setTimeout(() => toast.classList.remove('show'), 2500);
 }
 
+function statusClassName(status) {
+  if (status === 'In Progress') return 'status-inprogress';
+  if (status === 'Resolved') return 'status-resolved';
+  return 'status-submitted';
+}
+
 // ------------------------------------------------------------------
 // SAMPLE DATA
 // ------------------------------------------------------------------
@@ -73,13 +79,34 @@ function loadSampleData() {
 }
 
 // ------------------------------------------------------------------
+// HOME DASHBOARD STATS (Real LocalStorage Counts)
+// ------------------------------------------------------------------
+function renderDashboardStats() {
+  const vEl = document.getElementById('stat-villages');
+  const iEl = document.getElementById('stat-issues');
+  const dEl = document.getElementById('stat-donors');
+  const jEl = document.getElementById('stat-jobs');
+  if (!vEl && !iEl && !dEl && !jEl) return;
+
+  const villages = getStore(STORAGE.VILLAGES);
+  const issues = getStore(STORAGE.ISSUES);
+  const donors = getStore(STORAGE.DONORS).filter(d => d.available && d.consent);
+  const jobs = getStore(STORAGE.JOBS);
+
+  if (vEl) vEl.textContent = String(villages.length);
+  if (iEl) iEl.textContent = String(issues.filter(i => i.status !== 'Resolved').length);
+  if (dEl) dEl.textContent = String(donors.length);
+  if (jEl) jEl.textContent = String(jobs.length);
+}
+
+// ------------------------------------------------------------------
 // VILLAGE DIRECTORY
 // ------------------------------------------------------------------
 function renderDirectory() {
   const container = document.getElementById('directory-list');
   if (!container) return;
 
-  const search = document.getElementById('dir-search') ? document.getElementById('dir-search').value.toLowerCase() : '';
+  const search = document.getElementById('dir-search') ? document.getElementById('dir-search').value.toLowerCase().trim() : '';
   const villages = getStore(STORAGE.VILLAGES);
 
   const filtered = villages.filter(v =>
@@ -87,22 +114,26 @@ function renderDirectory() {
     v.district.toLowerCase().includes(search)
   );
 
+  const countEl = document.getElementById('dir-count');
+  if (countEl) {
+    countEl.textContent = `${filtered.length} ${filtered.length === 1 ? 'village' : 'villages'}`;
+  }
+
   if (filtered.length === 0) {
-    container.innerHTML = '<div class="empty">No villages found.</div>';
+    container.innerHTML = '<div class="empty">No matching villages found. Try clearing your search filter.</div>';
     return;
   }
 
   container.innerHTML = filtered.map(v => `
-    <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:flex-start;">
-        <div>
-          <div style="font-size:1.15rem; font-weight:700; color:var(--primary-dark);">${escapeHtml(v.name)}</div>
-          <div style="color:var(--muted); font-size:0.9rem;">${escapeHtml(v.district)}</div>
-        </div>
-        <span class="badge" style="background:var(--primary-light); color:var(--primary-dark);">Public</span>
+    <article class="entity-card">
+      <div class="entity-title">${escapeHtml(v.name)}</div>
+      <div class="entity-meta">
+        <span>${escapeHtml(v.district)} District</span>
+        <span aria-hidden="true">&middot;</span>
+        <span>Public directory</span>
       </div>
-      <p style="margin-top:10px; color:var(--muted); font-size:0.95rem;">${escapeHtml(v.description || 'No description yet.')}</p>
-    </div>
+      <p class="entity-body">${escapeHtml(v.description || 'No description yet.')}</p>
+    </article>
   `).join('');
 }
 
@@ -114,7 +145,8 @@ function populateVillageSelects() {
   const selects = document.querySelectorAll('select[id$="-village"], select[id$="village"]');
   selects.forEach(select => {
     const currentValue = select.value;
-    select.innerHTML = '<option value="">Select a village</option>';
+    const isFilter = select.id === 'blood-village';
+    select.innerHTML = `<option value="">${isFilter ? 'All villages' : 'Select a village'}</option>`;
     villages.forEach(v => {
       select.innerHTML += `<option value="${v.id}">${escapeHtml(v.name)} (${escapeHtml(v.district)})</option>`;
     });
@@ -128,7 +160,7 @@ function populateVillageSelects() {
 function submitIssue(event) {
   event.preventDefault();
   if (!isLoggedIn()) {
-    alert('Please log in to submit an issue.');
+    showToast('Please sign in to submit an issue.');
     window.location.href = 'login.html';
     return;
   }
@@ -138,8 +170,8 @@ function submitIssue(event) {
   const type = document.getElementById('issue-type') ? document.getElementById('issue-type').value : 'Road';
   const desc = document.getElementById('issue-desc') ? document.getElementById('issue-desc').value.trim() : '';
 
-  if (!villageId) { alert('Please select a village.'); return; }
-  if (!desc) { alert('Please describe the issue.'); return; }
+  if (!villageId) { showToast('Please select a village.'); return; }
+  if (!desc) { showToast('Please describe the issue.'); return; }
 
   const village = getStore(STORAGE.VILLAGES).find(v => v.id === villageId);
   const user = getUser();
@@ -147,7 +179,7 @@ function submitIssue(event) {
   const issue = {
     id: 'i' + Date.now(),
     villageId,
-    villageName: village.name,
+    villageName: village ? village.name : '',
     name: name || user?.name || 'Anonymous',
     type,
     description: desc,
@@ -156,14 +188,14 @@ function submitIssue(event) {
   };
 
   const issues = getStore(STORAGE.ISSUES);
-  issues.push(issue);
+  issues.unshift(issue);
   setStore(STORAGE.ISSUES, issues);
 
   const form = document.getElementById('issue-form');
   if (form) form.reset();
 
   const result = document.getElementById('issue-result');
-  if (result) result.textContent = 'Report submitted successfully! Your village admin will review it.';
+  if (result) result.textContent = 'Report submitted. Your village administrator will review it.';
   showToast('Issue reported');
   renderMyIssues();
 }
@@ -174,20 +206,25 @@ function renderMyIssues() {
 
   const issues = getStore(STORAGE.ISSUES);
   if (issues.length === 0) {
-    container.innerHTML = '<div class="empty">No reports yet.</div>';
+    container.innerHTML = '<div class="empty">No reports submitted yet.</div>';
     return;
   }
 
+  container.className = 'feed-list';
   container.innerHTML = issues.map(i => `
-    <div class="card" style="padding:12px;">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <div>
-          <div style="font-weight:700;">${escapeHtml(i.villageName)}</div>
-          <div style="color:var(--muted); font-size:0.9rem;">${escapeHtml(i.type)} &bull; ${new Date(i.createdAt).toLocaleDateString()}</div>
-        </div>
-        <span class="badge badge-${i.status.toLowerCase()}">${escapeHtml(i.status)}</span>
+    <div class="feed-item">
+      <div class="feed-item-head">
+        <span class="feed-item-title">${escapeHtml(i.villageName)}</span>
+        <span class="status-text ${statusClassName(i.status)}">${escapeHtml(i.status)}</span>
       </div>
-      <p style="margin-top:6px; font-size:0.95rem;">${escapeHtml(i.description)}</p>
+      <div class="feed-item-meta">
+        <span>${escapeHtml(i.type)}</span>
+        <span aria-hidden="true">&middot;</span>
+        <span>Reported by ${escapeHtml(i.name)}</span>
+        <span aria-hidden="true">&middot;</span>
+        <span>${new Date(i.createdAt).toLocaleDateString()}</span>
+      </div>
+      <p class="feed-item-desc">${escapeHtml(i.description)}</p>
     </div>
   `).join('');
 }
@@ -198,23 +235,32 @@ function renderAdminIssues() {
 
   const issues = getStore(STORAGE.ISSUES);
   if (issues.length === 0) {
-    container.innerHTML = '<div class="empty">No issue reports yet.</div>';
+    container.innerHTML = '<div class="empty">No issue reports submitted yet.</div>';
     return;
   }
 
   container.innerHTML = `
     <table>
-      <thead><tr><th>Village</th><th>Name</th><th>Type</th><th>Description</th><th>Status</th><th>Action</th></tr></thead>
+      <thead>
+        <tr>
+          <th>Village</th>
+          <th>Reporter</th>
+          <th>Category</th>
+          <th>Description</th>
+          <th>Status</th>
+          <th>Update Status</th>
+        </tr>
+      </thead>
       <tbody>
         ${issues.map(i => `
           <tr>
-            <td>${escapeHtml(i.villageName)}</td>
+            <td><strong>${escapeHtml(i.villageName)}</strong></td>
             <td>${escapeHtml(i.name)}</td>
             <td>${escapeHtml(i.type)}</td>
             <td>${escapeHtml(i.description)}</td>
-            <td><span class="badge badge-${i.status.toLowerCase()}">${escapeHtml(i.status)}</span></td>
+            <td><span class="status-text ${statusClassName(i.status)}">${escapeHtml(i.status)}</span></td>
             <td>
-              <select onchange="updateIssueStatus('${i.id}', this.value)">
+              <select aria-label="Update status for ${escapeHtml(i.villageName)} issue" onchange="updateIssueStatus('${i.id}', this.value)">
                 <option value="Submitted" ${i.status === 'Submitted' ? 'selected' : ''}>Submitted</option>
                 <option value="In Progress" ${i.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
                 <option value="Resolved" ${i.status === 'Resolved' ? 'selected' : ''}>Resolved</option>
@@ -260,23 +306,29 @@ function renderDonors() {
   );
 
   if (donors.length === 0) {
-    container.innerHTML = '<div class="empty">No matching donors available.</div>';
+    container.innerHTML = '<div class="empty">No matching donors available for the selected filters.</div>';
     return;
   }
 
   container.innerHTML = donors.map(d => `
-    <div class="card">
-      <div style="font-weight:700; color:var(--primary-dark);">${escapeHtml(d.name)}</div>
-      <div style="color:var(--muted); font-size:0.9rem;">${escapeHtml(d.group)} &bull; ${escapeHtml(d.villageName)}</div>
-      <div style="margin-top:8px; font-size:0.85rem; color:var(--muted);">Contact via platform (phone is private)</div>
-    </div>
+    <article class="entity-card">
+      <div class="entity-title">${escapeHtml(d.name)}</div>
+      <div class="entity-meta">
+        <span class="mono-num" style="font-weight: 600; color: var(--primary-dark);">Group ${escapeHtml(d.group)}</span>
+        <span aria-hidden="true">&middot;</span>
+        <span>${escapeHtml(d.villageName)}</span>
+      </div>
+      <p class="entity-body" style="font-size: 0.8125rem; color: var(--text-muted);">
+        Available for requests &middot; Phone kept private
+      </p>
+    </article>
   `).join('');
 }
 
 function registerDonor(event) {
   event.preventDefault();
   if (!isLoggedIn()) {
-    alert('Please log in to register as a donor.');
+    showToast('Please sign in to register as a donor.');
     window.location.href = 'login.html';
     return;
   }
@@ -287,17 +339,16 @@ function registerDonor(event) {
   const phone = document.getElementById('donor-phone') ? document.getElementById('donor-phone').value.trim() : '';
   const consent = document.getElementById('donor-consent') ? document.getElementById('donor-consent').checked : false;
 
-  if (!villageId) { alert('Please select a village.'); return; }
-  if (!name || !group || !phone) { alert('Please fill in all fields.'); return; }
-  if (!consent) { alert('You must consent to be contacted.'); return; }
+  if (!villageId) { showToast('Please select a village.'); return; }
+  if (!name || !group || !phone) { showToast('Please fill in all fields.'); return; }
+  if (!consent) { showToast('Consent is required to register.'); return; }
 
   const village = getStore(STORAGE.VILLAGES).find(v => v.id === villageId);
-  const user = getUser();
 
   const donor = {
     id: 'd' + Date.now(),
     villageId,
-    villageName: village.name,
+    villageName: village ? village.name : '',
     name,
     group,
     phone,
@@ -307,14 +358,14 @@ function registerDonor(event) {
   };
 
   const donors = getStore(STORAGE.DONORS);
-  donors.push(donor);
+  donors.unshift(donor);
   setStore(STORAGE.DONORS, donors);
 
   const form = document.getElementById('donor-form');
   if (form) form.reset();
 
   const result = document.getElementById('donor-result');
-  if (result) result.textContent = 'Thank you! You are registered as a donor.';
+  if (result) result.textContent = 'Thank you. You are registered in the voluntary donor network.';
   renderDonors();
   showToast('Donor registered');
 }
@@ -328,18 +379,21 @@ function renderJobs() {
 
   const jobs = getStore(STORAGE.JOBS);
   if (jobs.length === 0) {
-    container.innerHTML = '<div class="empty">No jobs posted yet.</div>';
+    container.innerHTML = '<div class="empty">No job vacancies posted yet.</div>';
     return;
   }
 
+  container.className = 'feed-list';
   container.innerHTML = jobs.map(j => `
-    <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:flex-start;">
-        <div>
-          <div style="font-weight:700; color:var(--primary-dark);">${escapeHtml(j.title)}</div>
-          <div style="color:var(--muted); font-size:0.9rem;">${escapeHtml(j.employer)} &bull; ${escapeHtml(j.villageName)}</div>
-          <div style="margin-top:6px; font-size:0.9rem; color:var(--muted);">Closes ${new Date(j.closingDate).toLocaleDateString()}</div>
-        </div>
+    <div class="feed-item">
+      <div class="feed-item-head">
+        <span class="feed-item-title">${escapeHtml(j.title)}</span>
+        <span class="mono-num" style="font-size: 0.8125rem; color: var(--text-muted);">Closes ${new Date(j.closingDate).toLocaleDateString()}</span>
+      </div>
+      <div class="feed-item-meta">
+        <span>${escapeHtml(j.employer)}</span>
+        <span aria-hidden="true">&middot;</span>
+        <span>${escapeHtml(j.villageName)}</span>
       </div>
     </div>
   `).join('');
@@ -348,7 +402,7 @@ function renderJobs() {
 function postJob(event) {
   event.preventDefault();
   if (!isVillageAdmin() && !isPlatformAdmin()) {
-    alert('Only village admins and platform admins can post jobs.');
+    showToast('Only village admins and platform admins can post jobs.');
     return;
   }
 
@@ -358,7 +412,7 @@ function postJob(event) {
   const closingDate = document.getElementById('job-date') ? document.getElementById('job-date').value : '';
 
   if (!villageId || !title || !employer || !closingDate) {
-    alert('Please fill in all fields.');
+    showToast('Please fill in all fields.');
     return;
   }
 
@@ -367,7 +421,7 @@ function postJob(event) {
   const job = {
     id: 'j' + Date.now(),
     villageId,
-    villageName: village.name,
+    villageName: village ? village.name : '',
     title,
     employer,
     closingDate,
@@ -375,14 +429,14 @@ function postJob(event) {
   };
 
   const jobs = getStore(STORAGE.JOBS);
-  jobs.push(job);
+  jobs.unshift(job);
   setStore(STORAGE.JOBS, jobs);
 
   const form = document.getElementById('job-form');
   if (form) form.reset();
 
   const result = document.getElementById('job-result');
-  if (result) result.textContent = 'Job posted successfully!';
+  if (result) result.textContent = 'Job vacancy posted successfully.';
   renderJobs();
   showToast('Job posted');
 }
@@ -393,7 +447,7 @@ function postJob(event) {
 function createVillage(event) {
   event.preventDefault();
   if (!isVillageAdmin() && !isPlatformAdmin()) {
-    alert('Only admins can create villages.');
+    showToast('Only admins can create villages.');
     return;
   }
 
@@ -402,7 +456,7 @@ function createVillage(event) {
   const desc = document.getElementById('village-desc') ? document.getElementById('village-desc').value.trim() : '';
 
   if (!name || !district) {
-    alert('Please enter village name and district.');
+    showToast('Please enter village name and district.');
     return;
   }
 
@@ -422,7 +476,7 @@ function createVillage(event) {
   if (form) form.reset();
 
   const result = document.getElementById('village-result');
-  if (result) result.textContent = `Village "${escapeHtml(name)}" created.`;
+  if (result) result.textContent = `Village "${name}" created.`;
   renderVillageList();
   populateVillageSelects();
   renderDirectory();
@@ -435,19 +489,25 @@ function renderVillageList() {
 
   const villages = getStore(STORAGE.VILLAGES);
   if (villages.length === 0) {
-    container.innerHTML = '<div class="empty">No villages yet.</div>';
+    container.innerHTML = '<div class="empty">No villages registered yet.</div>';
     return;
   }
 
   container.innerHTML = `
     <table>
-      <thead><tr><th>Village</th><th>District</th><th>Description</th></tr></thead>
+      <thead>
+        <tr>
+          <th>Village</th>
+          <th>District</th>
+          <th>Description</th>
+        </tr>
+      </thead>
       <tbody>
         ${villages.map(v => `
           <tr>
             <td><strong>${escapeHtml(v.name)}</strong></td>
             <td>${escapeHtml(v.district)}</td>
-            <td>${escapeHtml(v.description || '-')}</td>
+            <td style="color: var(--text-secondary);">${escapeHtml(v.description || '—')}</td>
           </tr>
         `).join('')}
       </tbody>
@@ -474,13 +534,24 @@ function escapeHtml(text) {
 document.addEventListener('DOMContentLoaded', () => {
   loadSampleData();
   populateVillageSelects();
+  renderDashboardStats();
+
+  const dirSearch = document.getElementById('dir-search');
+  if (dirSearch) {
+    dirSearch.addEventListener('input', renderDirectory);
+  }
+
+  const bloodVillage = document.getElementById('blood-village');
+  const bloodGroup = document.getElementById('blood-group');
+  if (bloodVillage) bloodVillage.addEventListener('change', renderDonors);
+  if (bloodGroup) bloodGroup.addEventListener('change', renderDonors);
 });
 
-// Expose globally
 window.getStore = getStore;
 window.setStore = setStore;
 window.showToast = showToast;
 window.loadSampleData = loadSampleData;
+window.renderDashboardStats = renderDashboardStats;
 window.renderDirectory = renderDirectory;
 window.populateVillageSelects = populateVillageSelects;
 window.submitIssue = submitIssue;

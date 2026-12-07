@@ -1,0 +1,15 @@
+{
+  "name": "smart-village-connect",
+  "version": "1.0.0",
+  "description": "A Dynamic Multi-Village Website Builder and Community Platform",
+  "main": "server.js",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node -e \"console.log('Static site ready')\"",
+    "lint": "node --check server.js && node --check app.js && node --check auth.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
