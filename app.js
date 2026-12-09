@@ -25,17 +25,13 @@ function setStore(key, items) {
   localStorage.setItem(key, JSON.stringify(items));
 }
 
-function showToast(message) {
-  let toast = document.getElementById('toast');
-  if (!toast) {
-    toast = document.createElement('div');
-    toast.id = 'toast';
-    toast.className = 'toast';
-    document.body.appendChild(toast);
-  }
-  toast.textContent = message;
-  toast.classList.add('show');
-  setTimeout(() => toast.classList.remove('show'), 2500);
+function slugify(value) {
+  return String(value || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-');
 }
 
 function statusClassName(status) {
@@ -51,9 +47,9 @@ function loadSampleData() {
   if (localStorage.getItem(STORAGE.VILLAGES)) return;
 
   const villages = [
-    { id: 'v1', name: 'Green Valley', district: 'Ernakulam', description: 'A quiet village known for paddy fields and coir making.', createdAt: new Date().toISOString() },
-    { id: 'v2', name: 'Hillside', district: 'Idukki', description: 'Hilly village with spice plantations and a beautiful waterfall.', createdAt: new Date().toISOString() },
-    { id: 'v3', name: 'Riverbank', district: 'Thrissur', description: 'Located by the river, famous for its annual boat race.', createdAt: new Date().toISOString() }
+    { id: 'v1', name: 'Green Valley', slug: 'green-valley', district: 'Ernakulam', description: 'A quiet village known for paddy fields and coir making.', createdAt: new Date().toISOString() },
+    { id: 'v2', name: 'Hillside', slug: 'hillside', district: 'Idukki', description: 'Hilly village with spice plantations and a beautiful waterfall.', createdAt: new Date().toISOString() },
+    { id: 'v3', name: 'Riverbank', slug: 'riverbank', district: 'Thrissur', description: 'Located by the river, famous for its annual boat race.', createdAt: new Date().toISOString() }
   ];
   setStore(STORAGE.VILLAGES, villages);
 
@@ -130,7 +126,7 @@ function renderDirectory() {
       <div class="entity-meta">
         <span>${escapeHtml(v.district)} District</span>
         <span aria-hidden="true">&middot;</span>
-        <span>Public directory</span>
+        <span>/village/${escapeHtml(v.slug || slugify(v.name))}</span>
       </div>
       <p class="entity-body">${escapeHtml(v.description || 'No description yet.')}</p>
     </article>
@@ -151,6 +147,13 @@ function populateVillageSelects() {
       select.innerHTML += `<option value="${v.id}">${escapeHtml(v.name)} (${escapeHtml(v.district)})</option>`;
     });
     if (currentValue) select.value = currentValue;
+    if (select.id === 'job-village' && typeof isVillageAdmin === 'function' && isVillageAdmin()) {
+      const u = typeof getUser === 'function' ? getUser() : null;
+      if (u && u.villageId) {
+        select.value = u.villageId;
+        select.disabled = true;
+      }
+    }
   });
 }
 
@@ -181,6 +184,7 @@ function submitIssue(event) {
     villageId,
     villageName: village ? village.name : '',
     name: name || user?.name || 'Anonymous',
+    reporterEmail: user?.email || '',
     type,
     description: desc,
     status: 'Submitted',
@@ -204,7 +208,11 @@ function renderMyIssues() {
   const container = document.getElementById('my-issues');
   if (!container) return;
 
-  const issues = getStore(STORAGE.ISSUES);
+  const user = typeof getUser === 'function' ? getUser() : null;
+  const allIssues = getStore(STORAGE.ISSUES);
+  const issues = (user && !isPlatformAdmin() && !isVillageAdmin())
+    ? allIssues.filter(i => (i.reporterEmail && i.reporterEmail === user.email) || i.name === user.name)
+    : allIssues;
   if (issues.length === 0) {
     container.innerHTML = '<div class="empty">No reports submitted yet.</div>';
     return;
@@ -233,7 +241,11 @@ function renderAdminIssues() {
   const container = document.getElementById('admin-issues');
   if (!container) return;
 
-  const issues = getStore(STORAGE.ISSUES);
+  const user = typeof getUser === 'function' ? getUser() : null;
+  let issues = getStore(STORAGE.ISSUES);
+  if (typeof isVillageAdmin === 'function' && isVillageAdmin() && user && user.villageId) {
+    issues = issues.filter(i => i.villageId === user.villageId);
+  }
   if (issues.length === 0) {
     container.innerHTML = '<div class="empty">No issue reports submitted yet.</div>';
     return;
@@ -279,8 +291,13 @@ function updateIssueStatus(issueId, newStatus) {
     return;
   }
 
+  const user = typeof getUser === 'function' ? getUser() : null;
   const issues = getStore(STORAGE.ISSUES);
   const issue = issues.find(i => i.id === issueId);
+  if (issue && isVillageAdmin() && user?.villageId && issue.villageId !== user.villageId) {
+    showToast('You can only update issues for your assigned village.');
+    return;
+  }
   if (issue) {
     issue.status = newStatus;
     setStore(STORAGE.ISSUES, issues);
@@ -411,6 +428,11 @@ function postJob(event) {
   const employer = document.getElementById('job-employer') ? document.getElementById('job-employer').value.trim() : '';
   const closingDate = document.getElementById('job-date') ? document.getElementById('job-date').value : '';
 
+  const user = typeof getUser === 'function' ? getUser() : null;
+  if (isVillageAdmin() && user?.villageId && villageId !== user.villageId) {
+    showToast('Village admins can only post jobs for their own village.');
+    return;
+  }
   if (!villageId || !title || !employer || !closingDate) {
     showToast('Please fill in all fields.');
     return;
@@ -446,29 +468,37 @@ function postJob(event) {
 // ------------------------------------------------------------------
 function createVillage(event) {
   event.preventDefault();
-  if (!isVillageAdmin() && !isPlatformAdmin()) {
-    showToast('Only admins can create villages.');
+  if (!isPlatformAdmin()) {
+    showToast('Only Platform Admins can create villages.');
     return;
   }
 
   const name = document.getElementById('village-name') ? document.getElementById('village-name').value.trim() : '';
+  const slugInput = document.getElementById('village-slug') ? document.getElementById('village-slug').value.trim() : '';
+  const slug = slugify(slugInput || name);
   const district = document.getElementById('village-district') ? document.getElementById('village-district').value.trim() : '';
   const desc = document.getElementById('village-desc') ? document.getElementById('village-desc').value.trim() : '';
 
-  if (!name || !district) {
-    showToast('Please enter village name and district.');
+  if (!name || !district || !slug) {
+    showToast('Please enter village name, URL slug, and district.');
+    return;
+  }
+
+  const villages = getStore(STORAGE.VILLAGES);
+  if (villages.some(v => (v.slug || slugify(v.name)) === slug)) {
+    showToast(`Slug "${slug}" already exists. Choose a unique slug.`);
     return;
   }
 
   const village = {
     id: 'v' + Date.now(),
     name,
+    slug,
     district,
     description: desc,
     createdAt: new Date().toISOString()
   };
 
-  const villages = getStore(STORAGE.VILLAGES);
   villages.push(village);
   setStore(STORAGE.VILLAGES, villages);
 
@@ -498,6 +528,7 @@ function renderVillageList() {
       <thead>
         <tr>
           <th>Village</th>
+          <th>URL Slug</th>
           <th>District</th>
           <th>Description</th>
         </tr>
@@ -506,6 +537,7 @@ function renderVillageList() {
         ${villages.map(v => `
           <tr>
             <td><strong>${escapeHtml(v.name)}</strong></td>
+            <td><code>/village/${escapeHtml(v.slug || slugify(v.name))}</code></td>
             <td>${escapeHtml(v.district)}</td>
             <td style="color: var(--text-secondary);">${escapeHtml(v.description || '—')}</td>
           </tr>
@@ -545,11 +577,24 @@ document.addEventListener('DOMContentLoaded', () => {
   const bloodGroup = document.getElementById('blood-group');
   if (bloodVillage) bloodVillage.addEventListener('change', renderDonors);
   if (bloodGroup) bloodGroup.addEventListener('change', renderDonors);
+
+  const villageNameInput = document.getElementById('village-name');
+  const villageSlugInput = document.getElementById('village-slug');
+  if (villageNameInput && villageSlugInput) {
+    let slugManuallyEdited = false;
+    villageSlugInput.addEventListener('input', () => {
+      slugManuallyEdited = villageSlugInput.value.trim().length > 0;
+    });
+    villageNameInput.addEventListener('input', () => {
+      if (!slugManuallyEdited) {
+        villageSlugInput.value = slugify(villageNameInput.value);
+      }
+    });
+  }
 });
 
 window.getStore = getStore;
 window.setStore = setStore;
-window.showToast = showToast;
 window.loadSampleData = loadSampleData;
 window.renderDashboardStats = renderDashboardStats;
 window.renderDirectory = renderDirectory;

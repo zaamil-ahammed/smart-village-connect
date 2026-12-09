@@ -30,13 +30,22 @@ const DEMO_USERS = [
     name: 'Ravi Kumar',
     villageId: 'v1',
     villageName: 'Green Valley'
+  },
+  {
+    email: 'provider@greenvalley.in',
+    password: 'provider123',
+    role: 'service_provider',
+    name: 'Suresh Electrician',
+    villageId: 'v1',
+    villageName: 'Green Valley'
   }
 ];
 
 const ROLE_LABELS = {
   platform_admin: 'Platform Admin',
   village_admin: 'Village Admin',
-  resident: 'Resident'
+  resident: 'Resident',
+  service_provider: 'Service Provider'
 };
 
 // ------------------------------------------------------------------
@@ -87,6 +96,7 @@ function getRole() { const s = getSession(); return s ? s.role : null; }
 function isPlatformAdmin() { return getRole() === 'platform_admin'; }
 function isVillageAdmin() { return getRole() === 'village_admin'; }
 function isResident() { return getRole() === 'resident'; }
+function isServiceProvider() { return getRole() === 'service_provider'; }
 
 // ------------------------------------------------------------------
 // PAGE ACCESS CONTROL
@@ -270,6 +280,7 @@ window.getRole = getRole;
 window.isPlatformAdmin = isPlatformAdmin;
 window.isVillageAdmin = isVillageAdmin;
 window.isResident = isResident;
+window.isServiceProvider = isServiceProvider;
 window.renderUserChip = renderUserChip;
 window.logout = logout;
 window.fillDemoCredentials = fillDemoCredentials;

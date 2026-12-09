@@ -97,8 +97,8 @@
           </div>
         </div>
 
-        <!-- Create Village -->
-        <section class="panel" data-role="platform_admin,village_admin">
+        <!-- Create Village (Platform Admin Only) -->
+        <section class="panel" data-role="platform_admin">
           <div class="panel-header">
             <div>
               <div class="panel-title">01. Create a village</div>
@@ -117,9 +117,15 @@
                 <input type="text" id="village-district" required placeholder="e.g. Ernakulam" />
               </div>
             </div>
-            <div class="form-group">
-              <label for="village-desc">Description</label>
-              <input type="text" id="village-desc" placeholder="A short description…" />
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="village-slug">Unique URL Slug</label>
+                <input type="text" id="village-slug" required placeholder="e.g. green-valley" />
+              </div>
+              <div class="form-group">
+                <label for="village-desc">Description</label>
+                <input type="text" id="village-desc" placeholder="A short description…" />
+              </div>
             </div>
             <button type="submit" class="btn btn-primary">Create Village</button>
           </form>
@@ -149,7 +155,7 @@
         </section>
 
         <!-- Resident info -->
-        <section class="panel" data-role="resident">
+        <section class="panel" data-role="resident,service_provider">
           <div class="panel-header">
             <div>
               <div class="panel-title">Resident Dashboard</div>
