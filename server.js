@@ -4,11 +4,12 @@ const path = require('path');
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
+const distDir = path.join(__dirname, 'dist');
 
-app.use(express.static(path.join(__dirname)));
+app.use(express.static(distDir));
 
-app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, 'index.html'));
+app.get('/{*splat}', (_req, res) => {
+  res.sendFile(path.join(distDir, 'index.html'));
 });
 
 app.listen(PORT, HOST, () => {
