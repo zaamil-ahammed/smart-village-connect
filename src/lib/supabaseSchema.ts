@@ -1,9 +1,9 @@
-export const SUPABASE_SQL_SCHEMA = `-- Smart Village Connect — Complete 13-Table PostgreSQL & RLS Setup
+export const SUPABASE_SQL_SCHEMA = `-- Smart Village Connect — Complete PostgreSQL & RLS Schema (Build Plan + Final DFD + ER Diagram)
 -- Run this script in your External Supabase SQL Editor.
 
 create extension if not exists "pgcrypto";
 
--- 1. Profiles & Villages (Section 1: Foundation)
+-- 1. Profiles, Villages & Village Requests
 create table if not exists public.villages (
   id uuid primary key default gen_random_uuid(),
   name text not null,
@@ -21,13 +21,25 @@ create table if not exists public.profiles (
   full_name text not null,
   role text not null check (role in ('platform_admin', 'village_admin', 'resident', 'service_provider')),
   village_id uuid references public.villages(id) on delete set null,
+  is_suspended boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.village_requests (
+  id uuid primary key default gen_random_uuid(),
+  village_name text not null,
+  district text not null,
+  requester_name text not null,
+  requester_contact text not null,
+  reason text default '',
+  status text not null default 'Pending' check (status in ('Pending', 'Approved', 'Declined')),
   created_at timestamptz not null default now()
 );
 
 -- Helper functions for RLS policies
 create or replace function public.current_user_role()
 returns text language sql stable security definer as $$
-  select role from public.profiles where id = auth.uid();
+  select case when is_suspended then 'suspended' else role end from public.profiles where id = auth.uid();
 $$;
 
 create or replace function public.current_user_village_id()
@@ -35,17 +47,17 @@ returns uuid language sql stable security definer as $$
   select village_id from public.profiles where id = auth.uid();
 $$;
 
--- 2. Website Builder (Section 2)
+-- 2. Website Builder
 create table if not exists public.village_settings (
   village_id uuid primary key references public.villages(id) on delete cascade,
   template_id text not null default 'civic-heritage',
-  primary_color text not null default '#047857',
+  primary_color text not null default '#14532D',
   logo_url text default '',
   homepage_sections jsonb not null default '{"showHero":true,"showAnnouncements":true,"showQuickContacts":true,"heroTagline":"","quickContacts":[]}'::jsonb,
   is_published boolean not null default false
 );
 
--- 3. Core Modules (Section 3)
+-- 3. Core Modules + Shops ISA Subcategories
 create table if not exists public.bus_routes (
   id uuid primary key default gen_random_uuid(),
   village_id uuid not null references public.villages(id) on delete cascade,
@@ -98,7 +110,40 @@ create table if not exists public.blood_donors (
   status text not null default 'pending' check (status in ('pending', 'approved', 'unpublished'))
 );
 
--- 4. Dynamic Workflows (Section 4)
+create table if not exists public.shop_categories (
+  id uuid primary key default gen_random_uuid(),
+  slug text not null unique,
+  name text not null,
+  detail_label text not null default 'Shop Details & Hours',
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.shops (
+  id uuid primary key default gen_random_uuid(),
+  village_id uuid not null references public.villages(id) on delete cascade,
+  shop_name text not null,
+  category text not null,
+  contacts text not null,
+  location text not null,
+  subcategory_details text default '',
+  status text not null default 'pending' check (status in ('pending', 'approved', 'unpublished'))
+);
+
+-- ER Diagram ISA Specialization Tables
+create table if not exists public.hotel (
+  shop_id uuid primary key references public.shops(id) on delete cascade
+);
+create table if not exists public.chicken_stall (
+  shop_id uuid primary key references public.shops(id) on delete cascade
+);
+create table if not exists public.grocery_store (
+  shop_id uuid primary key references public.shops(id) on delete cascade
+);
+create table if not exists public.medical_shop (
+  shop_id uuid primary key references public.shops(id) on delete cascade
+);
+
+-- 4. Dynamic Workflows + Cross-Village Emergency Blood Support
 create table if not exists public.community_issues (
   id uuid primary key default gen_random_uuid(),
   village_id uuid not null references public.villages(id) on delete cascade,
@@ -121,6 +166,10 @@ create table if not exists public.blood_requests (
   urgency text not null default 'Normal' check (urgency in ('Normal', 'Urgent', 'Critical')),
   notes text default '',
   status text not null default 'Open' check (status in ('Open', 'Matched', 'Fulfilled')),
+  is_emergency boolean not null default false,
+  emergency_status text not null default 'None' check (emergency_status in ('None', 'Pending Review', 'Approved', 'Rejected')),
+  shared_donor_ids jsonb not null default '[]'::jsonb,
+  donor_responses jsonb not null default '[]'::jsonb,
   created_at timestamptz not null default now()
 );
 
@@ -149,7 +198,7 @@ create table if not exists public.service_bookings (
   status text not null default 'Requested' check (status in ('Requested', 'Confirmed', 'Completed', 'Cancelled'))
 );
 
--- 5. Live Features (Section 5)
+-- 5. Notifications
 create table if not exists public.notifications (
   id uuid primary key default gen_random_uuid(),
   recipient_id uuid not null references auth.users(id) on delete cascade,
@@ -160,30 +209,42 @@ create table if not exists public.notifications (
   timestamp timestamptz not null default now()
 );
 
--- Enable Row Level Security (RLS) on all 13 tables
+-- Enable Row Level Security (RLS)
 alter table public.profiles enable row level security;
 alter table public.villages enable row level security;
+alter table public.village_requests enable row level security;
 alter table public.village_settings enable row level security;
 alter table public.bus_routes enable row level security;
 alter table public.workers enable row level security;
 alter table public.announcements enable row level security;
 alter table public.job_vacancies enable row level security;
 alter table public.blood_donors enable row level security;
+alter table public.shop_categories enable row level security;
+alter table public.shops enable row level security;
+alter table public.hotel enable row level security;
+alter table public.chicken_stall enable row level security;
+alter table public.grocery_store enable row level security;
+alter table public.medical_shop enable row level security;
 alter table public.community_issues enable row level security;
 alter table public.blood_requests enable row level security;
 alter table public.job_applications enable row level security;
 alter table public.service_bookings enable row level security;
 alter table public.notifications enable row level security;
 
--- Core RLS Policies (Village Isolation + Role-Based Access)
+-- Core RLS Policies
 create policy "Profiles readable by owner or admins" on public.profiles
   for select using (id = auth.uid() or current_user_role() in ('platform_admin', 'village_admin'));
-create policy "Profiles updatable by owner" on public.profiles
-  for update using (id = auth.uid());
+create policy "Profiles updatable by owner or platform admin" on public.profiles
+  for update using (id = auth.uid() or current_user_role() = 'platform_admin');
 
 create policy "Villages publicly readable" on public.villages for select using (true);
 create policy "Platform admin creates villages" on public.villages
   for insert with check (current_user_role() = 'platform_admin');
+
+create policy "Anyone can request a village" on public.village_requests
+  for insert with check (true);
+create policy "Platform admin reviews village requests" on public.village_requests
+  for all using (current_user_role() = 'platform_admin');
 
 create policy "Published village settings readable or by village admin" on public.village_settings
   for select using (
@@ -197,7 +258,15 @@ create policy "Village admin manages own settings" on public.village_settings
     or (current_user_role() = 'village_admin' and village_id = current_user_village_id())
   );
 
--- Public Modules: Approved rows visible publicly; Village Admin scoped CRUD
+create policy "Shop categories readable publicly" on public.shop_categories for select using (true);
+create policy "Platform admin manages shop categories" on public.shop_categories
+  for all using (current_user_role() = 'platform_admin');
+
+create policy "Shops public/admin read" on public.shops
+  for select using (status = 'approved' or current_user_role() = 'platform_admin' or (current_user_role() = 'village_admin' and village_id = current_user_village_id()));
+create policy "Shops admin write" on public.shops
+  for all using (current_user_role() = 'platform_admin' or (current_user_role() = 'village_admin' and village_id = current_user_village_id()));
+
 create policy "Bus routes public/admin read" on public.bus_routes
   for select using (status = 'approved' or current_user_role() = 'platform_admin' or (current_user_role() = 'village_admin' and village_id = current_user_village_id()));
 create policy "Bus routes admin write" on public.bus_routes
@@ -223,7 +292,6 @@ create policy "Blood donors consent read" on public.blood_donors
 create policy "Blood donors write" on public.blood_donors
   for all using (user_id = auth.uid() or current_user_role() = 'platform_admin' or (current_user_role() = 'village_admin' and village_id = current_user_village_id()));
 
--- Workflows: Residents see own rows; Village Admin scoped to village_id
 create policy "Issues owner or village admin" on public.community_issues
   for select using (resident_id = auth.uid() or current_user_role() = 'platform_admin' or (current_user_role() = 'village_admin' and village_id = current_user_village_id()));
 create policy "Issues resident insert" on public.community_issues
@@ -231,7 +299,7 @@ create policy "Issues resident insert" on public.community_issues
 create policy "Issues admin update" on public.community_issues
   for update using (current_user_role() = 'platform_admin' or (current_user_role() = 'village_admin' and village_id = current_user_village_id()));
 
-create policy "Blood requests owner or village admin" on public.blood_requests
+create policy "Blood requests owner, donors, or admins" on public.blood_requests
   for select using (requester_id = auth.uid() or current_user_role() = 'platform_admin' or (current_user_role() = 'village_admin' and village_id = current_user_village_id()));
 create policy "Blood requests insert" on public.blood_requests
   for insert with check (requester_id = auth.uid());
@@ -255,7 +323,6 @@ create policy "Bookings provider/admin update" on public.service_bookings
 create policy "Notifications recipient access" on public.notifications
   for all using (recipient_id = auth.uid() or current_user_role() = 'platform_admin');
 
--- Storage bucket for Village Logos (Section 2)
 insert into storage.buckets (id, name, public)
 values ('village-logos', 'village-logos', true)
 on conflict (id) do nothing;

@@ -14,8 +14,8 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ allowedRoles, ch
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-600 text-sm">
-        Loading workspace…
+      <div className="min-h-screen flex items-center justify-center bg-[#F9FAF8] text-[#556157] text-sm">
+        Loading portal…
       </div>
     );
   }

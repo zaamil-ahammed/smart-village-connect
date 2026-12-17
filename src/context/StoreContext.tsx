@@ -10,7 +10,10 @@ import {
   SEED_JOBS,
   SEED_NOTIFICATIONS,
   SEED_SERVICE_BOOKINGS,
+  SEED_SHOP_CATEGORIES,
+  SEED_SHOPS,
   SEED_VILLAGES,
+  SEED_VILLAGE_REQUESTS,
   SEED_VILLAGE_SETTINGS,
   SEED_WORKERS
 } from '../data/seedData';
@@ -33,8 +36,11 @@ import type {
   NotificationItem,
   Profile,
   ServiceBooking,
+  Shop,
+  ShopCategoryRecord,
   UserRole,
   Village,
+  VillageRequest,
   VillageSettings,
   Worker
 } from '../types';
@@ -45,8 +51,12 @@ const LANG_KEY = 'svc_platform_lang';
 
 interface PersistedState {
   accounts: DemoAccount[];
+  remoteProfiles: Profile[];
   villages: Village[];
+  villageRequests: VillageRequest[];
   villageSettings: VillageSettings[];
+  shopCategories: ShopCategoryRecord[];
+  shops: Shop[];
   busRoutes: BusRoute[];
   workers: Worker[];
   announcements: Announcement[];
@@ -59,19 +69,15 @@ interface PersistedState {
   notifications: NotificationItem[];
 }
 
-function getInitialState(): PersistedState {
-  try {
-    const raw = localStorage.getItem(STORE_KEY);
-    if (raw) {
-      return JSON.parse(raw) as PersistedState;
-    }
-  } catch {
-    // Fallback to clean seed
-  }
+function getDefaultState(): PersistedState {
   return {
     accounts: DEMO_ACCOUNTS,
+    remoteProfiles: [],
     villages: SEED_VILLAGES,
+    villageRequests: SEED_VILLAGE_REQUESTS,
     villageSettings: SEED_VILLAGE_SETTINGS,
+    shopCategories: SEED_SHOP_CATEGORIES,
+    shops: SEED_SHOPS,
     busRoutes: SEED_BUS_ROUTES,
     workers: SEED_WORKERS,
     announcements: SEED_ANNOUNCEMENTS,
@@ -83,6 +89,29 @@ function getInitialState(): PersistedState {
     serviceBookings: SEED_SERVICE_BOOKINGS,
     notifications: SEED_NOTIFICATIONS
   };
+}
+
+function getInitialState(): PersistedState {
+  const defaults = getDefaultState();
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PersistedState>;
+      return {
+        ...defaults,
+        ...parsed,
+        accounts: parsed.accounts?.length ? parsed.accounts : defaults.accounts,
+        villages: parsed.villages?.length ? parsed.villages : defaults.villages,
+        villageRequests: parsed.villageRequests ?? defaults.villageRequests,
+        villageSettings: parsed.villageSettings?.length ? parsed.villageSettings : defaults.villageSettings,
+        shopCategories: parsed.shopCategories?.length ? parsed.shopCategories : defaults.shopCategories,
+        shops: parsed.shops ?? defaults.shops
+      };
+    }
+  } catch {
+    // Fallback to clean defaults
+  }
+  return defaults;
 }
 
 interface ActionResult {
@@ -108,8 +137,12 @@ interface StoreContextValue {
     village_id: string | null;
   }) => Promise<ActionResult>;
   signOut: () => Promise<void>;
+  profiles: Profile[];
   villages: Village[];
+  villageRequests: VillageRequest[];
   villageSettings: VillageSettings[];
+  shopCategories: ShopCategoryRecord[];
+  shops: Shop[];
   busRoutes: BusRoute[];
   workers: Worker[];
   announcements: Announcement[];
@@ -127,8 +160,21 @@ interface StoreContextValue {
     district: string;
     description: string;
   }) => Promise<ActionResult>;
+  submitVillageRequest: (payload: {
+    village_name: string;
+    district: string;
+    requester_name: string;
+    requester_contact: string;
+    reason: string;
+  }) => Promise<ActionResult>;
+  reviewVillageRequest: (id: string, decision: 'Approved' | 'Declined') => Promise<ActionResult>;
+  appointVillageAdmin: (profileId: string, villageId: string) => Promise<ActionResult>;
+  toggleAdminSuspension: (profileId: string, suspend: boolean) => Promise<ActionResult>;
   updateVillageSettings: (settings: VillageSettings) => Promise<ActionResult>;
   uploadVillageLogo: (villageId: string, file: File) => Promise<{ url?: string; error?: string }>;
+  addShopCategory: (payload: { name: string; detail_label: string }) => Promise<ActionResult>;
+  saveShop: (item: Omit<Shop, 'id'> & { id?: string }) => Promise<ActionResult>;
+  deleteShop: (id: string) => Promise<ActionResult>;
   saveBusRoute: (item: Omit<BusRoute, 'id'> & { id?: string }) => Promise<ActionResult>;
   deleteBusRoute: (id: string) => Promise<ActionResult>;
   saveWorker: (item: Omit<Worker, 'id'> & { id?: string }) => Promise<ActionResult>;
@@ -144,6 +190,13 @@ interface StoreContextValue {
   updateIssueStatus: (id: string, status: IssueStatus) => Promise<ActionResult>;
   submitBloodRequest: (payload: { village_id: string; blood_group: string; urgency: BloodRequest['urgency']; notes: string }) => Promise<ActionResult>;
   updateBloodRequestStatus: (id: string, status: BloodRequestStatus) => Promise<ActionResult>;
+  raiseEmergencyBloodRequest: (requestId: string) => Promise<ActionResult>;
+  reviewEmergencyBloodRequest: (
+    requestId: string,
+    decision: 'Approved' | 'Rejected',
+    sharedDonorIds?: string[]
+  ) => Promise<ActionResult>;
+  respondToBloodRequest: (requestId: string, decision: 'Accepted' | 'Declined') => Promise<ActionResult>;
   applyForJob: (payload: { vacancy_id: string; village_id: string; resume_url: string; cover_note: string }) => Promise<ActionResult>;
   updateApplicationStatus: (id: string, status: ApplicationStatus) => Promise<ActionResult>;
   bookService: (payload: { village_id: string; provider_id: string; service: string; requested_time: string; notes: string }) => Promise<ActionResult>;
@@ -182,7 +235,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // Persist local demo state
   useEffect(() => {
     if (!isSupabaseConfigured) {
       localStorage.setItem(STORE_KEY, JSON.stringify(state));
@@ -209,13 +261,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [language]
   );
 
-  // Fetch data from external Supabase if configured
   const hydrateFromSupabase = useCallback(async (uid: string | null) => {
     if (!supabase) return;
     try {
       const [
         vRes,
+        vrRes,
         vsRes,
+        scRes,
+        shRes,
         brRes,
         wRes,
         aRes,
@@ -225,10 +279,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         breqRes,
         jaRes,
         sbRes,
-        nRes
+        nRes,
+        profRes
       ] = await Promise.all([
         supabase.from('villages').select('*').order('created_at', { ascending: true }),
+        supabase.from('village_requests').select('*').order('created_at', { ascending: false }),
         supabase.from('village_settings').select('*'),
+        supabase.from('shop_categories').select('*').order('created_at', { ascending: true }),
+        supabase.from('shops').select('*'),
         supabase.from('bus_routes').select('*'),
         supabase.from('workers').select('*'),
         supabase.from('announcements').select('*').order('published_at', { ascending: false }),
@@ -240,13 +298,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         supabase.from('service_bookings').select('*'),
         uid
           ? supabase.from('notifications').select('*').eq('recipient_id', uid).order('timestamp', { ascending: false })
-          : Promise.resolve({ data: [] as NotificationItem[] })
+          : Promise.resolve({ data: [] as NotificationItem[] }),
+        uid
+          ? supabase.from('profiles').select('*').order('created_at', { ascending: true })
+          : Promise.resolve({ data: [] as Profile[] })
       ]);
 
       setState(prev => ({
         ...prev,
         villages: (vRes.data as Village[]) || prev.villages,
+        villageRequests: (vrRes.data as VillageRequest[]) || prev.villageRequests,
         villageSettings: (vsRes.data as VillageSettings[]) || prev.villageSettings,
+        shopCategories:
+          (scRes.data as ShopCategoryRecord[])?.length
+            ? (scRes.data as ShopCategoryRecord[])
+            : prev.shopCategories,
+        shops: (shRes.data as Shop[]) || prev.shops,
         busRoutes: (brRes.data as BusRoute[]) || prev.busRoutes,
         workers: (wRes.data as Worker[]) || prev.workers,
         announcements: (aRes.data as Announcement[]) || prev.announcements,
@@ -256,7 +323,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         bloodRequests: (breqRes.data as BloodRequest[]) || prev.bloodRequests,
         jobApplications: (jaRes.data as JobApplication[]) || prev.jobApplications,
         serviceBookings: (sbRes.data as ServiceBooking[]) || prev.serviceBookings,
-        notifications: (nRes.data as NotificationItem[]) || []
+        notifications: (nRes.data as NotificationItem[]) || [],
+        remoteProfiles: (profRes.data as Profile[]) || prev.remoteProfiles
       }));
     } catch (err) {
       console.error('Supabase hydration failed:', err);
@@ -313,7 +381,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [hydrateFromSupabase]);
 
-  // Realtime notifications listener when External Supabase is active
   useEffect(() => {
     if (!supabase || !user) return;
     const channel = supabase
@@ -336,6 +403,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       void supabase!.removeChannel(channel);
     };
   }, [user, showToast]);
+
+  const profiles: Profile[] = useMemo(() => {
+    if (isSupabaseConfigured) return state.remoteProfiles;
+    return state.accounts.map(({ password: _pw, ...prof }) => prof);
+  }, [state.accounts, state.remoteProfiles]);
 
   const pushNotification = useCallback(
     async (recipientId: string, villageId: string, eventType: NotificationItem['event_type'], message: string) => {
@@ -367,7 +439,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const canManageVillage = useCallback(
     (villageId: string): boolean => {
-      if (!user) return false;
+      if (!user || user.is_suspended) return false;
       if (user.role === 'platform_admin') return true;
       if (user.role === 'village_admin' && user.village_id === villageId) return true;
       return false;
@@ -379,14 +451,34 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     async (email: string, password: string): Promise<ActionResult> => {
       const cleanEmail = email.trim().toLowerCase();
       if (supabase) {
-        const { error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+        const { data, error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
         if (error) return { ok: false, error: error.message };
+        if (data.user) {
+          const { data: profile } = await supabase
+            .from('profiles')
+            .select('*')
+            .eq('id', data.user.id)
+            .single();
+          if ((profile as Profile | null)?.is_suspended) {
+            await supabase.auth.signOut();
+            return {
+              ok: false,
+              error: 'Your administrator access is currently suspended. Contact the Platform Owner.'
+            };
+          }
+        }
         showToast('Signed in successfully');
         return { ok: true };
       }
 
       const found = state.accounts.find(a => a.email.toLowerCase() === cleanEmail && a.password === password);
       if (!found) return { ok: false, error: 'Invalid email or password.' };
+      if (found.is_suspended) {
+        return {
+          ok: false,
+          error: 'Your administrator access is currently suspended. Contact the Platform Owner.'
+        };
+      }
       const { password: _pw, ...profile } = found;
       setUser(profile);
       showToast(`Signed in as ${profile.full_name}`);
@@ -419,7 +511,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             email: cleanEmail,
             full_name: payload.full_name.trim(),
             role: payload.role,
-            village_id: payload.village_id
+            village_id: payload.village_id,
+            is_suspended: false
           });
           if (profErr) return { ok: false, error: profErr.message };
         }
@@ -437,6 +530,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         full_name: payload.full_name.trim(),
         role: payload.role,
         village_id: payload.village_id,
+        is_suspended: false,
         created_at: new Date().toISOString()
       };
       const { password: _pw, ...profile } = newAcc;
@@ -459,14 +553,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const createVillage = useCallback(
     async (payload: { name: string; slug: string; district: string; description: string }): Promise<ActionResult> => {
       if (!user || user.role !== 'platform_admin') {
-        return { ok: false, error: 'Only Platform Admins can create villages.' };
+        return { ok: false, error: 'Only Platform Owners can register villages.' };
       }
       const cleanSlug = slugify(payload.slug || payload.name);
       if (!payload.name.trim() || !payload.district.trim() || !cleanSlug) {
-        return { ok: false, error: 'Name, district, and unique slug are required.' };
+        return { ok: false, error: 'Name, district, and web address are required.' };
       }
       if (state.villages.some(v => v.slug === cleanSlug)) {
-        return { ok: false, error: `Slug "${cleanSlug}" already exists.` };
+        return { ok: false, error: `Web address "${cleanSlug}" already exists.` };
       }
 
       const newVillage: Village = {
@@ -481,7 +575,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const defaultSettings: VillageSettings = {
         village_id: newVillage.id,
         template_id: 'civic-heritage',
-        primary_color: '#047857',
+        primary_color: '#14532D',
         logo_url: '',
         is_published: false,
         homepage_sections: {
@@ -516,10 +610,167 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           villageSettings: [...prev.villageSettings, defaultSettings]
         }));
       }
-      showToast(`Village "${newVillage.name}" created`);
+      showToast(`Village "${newVillage.name}" registered`);
       return { ok: true };
     },
     [user, state.villages, hydrateFromSupabase, showToast]
+  );
+
+  const submitVillageRequest = useCallback(
+    async (payload: {
+      village_name: string;
+      district: string;
+      requester_name: string;
+      requester_contact: string;
+      reason: string;
+    }): Promise<ActionResult> => {
+      if (!payload.village_name.trim() || !payload.district.trim() || !payload.requester_name.trim() || !payload.requester_contact.trim()) {
+        return { ok: false, error: 'Please complete all required fields.' };
+      }
+      const row: VillageRequest = {
+        id: 'vr-' + Date.now(),
+        village_name: payload.village_name.trim(),
+        district: payload.district.trim(),
+        requester_name: payload.requester_name.trim(),
+        requester_contact: payload.requester_contact.trim(),
+        reason: payload.reason.trim(),
+        status: 'Pending',
+        created_at: new Date().toISOString()
+      };
+      if (supabase) {
+        const { error } = await supabase.from('village_requests').insert({
+          village_name: row.village_name,
+          district: row.district,
+          requester_name: row.requester_name,
+          requester_contact: row.requester_contact,
+          reason: row.reason,
+          status: 'Pending'
+        });
+        if (error) return { ok: false, error: error.message };
+      } else {
+        setState(prev => ({ ...prev, villageRequests: [row, ...prev.villageRequests] }));
+      }
+      const platformOwner = profiles.find(p => p.role === 'platform_admin');
+      if (platformOwner && state.villages[0]) {
+        await pushNotification(
+          platformOwner.id,
+          state.villages[0].id,
+          'system',
+          `New village portal request received for ${row.village_name} (${row.district}) from ${row.requester_name}.`
+        );
+      }
+      showToast(`Village request for "${row.village_name}" submitted`);
+      return { ok: true };
+    },
+    [profiles, state.villages, pushNotification, showToast]
+  );
+
+  const reviewVillageRequest = useCallback(
+    async (id: string, decision: 'Approved' | 'Declined'): Promise<ActionResult> => {
+      if (!user || user.role !== 'platform_admin') {
+        return { ok: false, error: 'Only Platform Owners can review village requests.' };
+      }
+      const target = state.villageRequests.find(r => r.id === id);
+      if (!target) return { ok: false, error: 'Request not found.' };
+
+      if (decision === 'Approved') {
+        const createRes = await createVillage({
+          name: target.village_name,
+          slug: slugify(target.village_name),
+          district: target.district,
+          description: target.reason || `${target.village_name} community portal in ${target.district} District.`
+        });
+        if (!createRes.ok) return createRes;
+      }
+
+      if (supabase) {
+        const { error } = await supabase.from('village_requests').update({ status: decision }).eq('id', id);
+        if (error) return { ok: false, error: error.message };
+      }
+      setState(prev => ({
+        ...prev,
+        villageRequests: prev.villageRequests.map(r => (r.id === id ? { ...r, status: decision } : r))
+      }));
+      showToast(`Village request ${decision.toLowerCase()}`);
+      return { ok: true };
+    },
+    [user, state.villageRequests, createVillage, showToast]
+  );
+
+  const appointVillageAdmin = useCallback(
+    async (profileId: string, villageId: string): Promise<ActionResult> => {
+      if (!user || user.role !== 'platform_admin') {
+        return { ok: false, error: 'Only Platform Owners can appoint Village Admins.' };
+      }
+      const village = state.villages.find(v => v.id === villageId);
+      if (!village) return { ok: false, error: 'Selected village not found.' };
+
+      if (supabase) {
+        const { error } = await supabase
+          .from('profiles')
+          .update({ role: 'village_admin', village_id: villageId, is_suspended: false })
+          .eq('id', profileId);
+        if (error) return { ok: false, error: error.message };
+        await hydrateFromSupabase(user.id);
+      } else {
+        setState(prev => ({
+          ...prev,
+          accounts: prev.accounts.map(a =>
+            a.id === profileId ? { ...a, role: 'village_admin', village_id: villageId, is_suspended: false } : a
+          )
+        }));
+      }
+      await pushNotification(
+        profileId,
+        villageId,
+        'system',
+        `You have been appointed as Village Administrator for ${village.name}.`
+      );
+      showToast(`Village Admin appointed for ${village.name}`);
+      return { ok: true };
+    },
+    [user, state.villages, hydrateFromSupabase, pushNotification, showToast]
+  );
+
+  const toggleAdminSuspension = useCallback(
+    async (profileId: string, suspend: boolean): Promise<ActionResult> => {
+      if (!user || user.role !== 'platform_admin') {
+        return { ok: false, error: 'Only Platform Owners can suspend or restore admins.' };
+      }
+      if (profileId === user.id) {
+        return { ok: false, error: 'You cannot suspend your own Platform Owner account.' };
+      }
+
+      const target = profiles.find(p => p.id === profileId);
+      if (!target) return { ok: false, error: 'User profile not found.' };
+
+      if (supabase) {
+        const { error } = await supabase
+          .from('profiles')
+          .update({ is_suspended: suspend })
+          .eq('id', profileId);
+        if (error) return { ok: false, error: error.message };
+        await hydrateFromSupabase(user.id);
+      } else {
+        setState(prev => ({
+          ...prev,
+          accounts: prev.accounts.map(a => (a.id === profileId ? { ...a, is_suspended: suspend } : a))
+        }));
+      }
+      if (target.village_id) {
+        await pushNotification(
+          profileId,
+          target.village_id,
+          'system',
+          suspend
+            ? 'Your Village Administrator access has been temporarily suspended.'
+            : 'Your Village Administrator access has been restored.'
+        );
+      }
+      showToast(suspend ? `Suspended ${target.full_name}` : `Restored ${target.full_name}`);
+      return { ok: true };
+    },
+    [user, profiles, hydrateFromSupabase, pushNotification, showToast]
   );
 
   const updateVillageSettings = useCallback(
@@ -554,7 +805,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const uploadVillageLogo = useCallback(
     async (villageId: string, file: File): Promise<{ url?: string; error?: string }> => {
       if (!canManageVillage(villageId)) {
-        return { error: 'Unauthorized to upload logo for this village.' };
+        return { error: 'Unauthorized to upload emblem for this village.' };
       }
       if (!file.type.startsWith('image/')) {
         return { error: 'Please select an image file.' };
@@ -577,7 +828,87 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [canManageVillage]
   );
 
-  // Core Modules CRUD (Bus Routes, Workers, Announcements, Jobs, Blood Donors)
+  // Shops & Dynamic Categories (DFD 4.6 + Custom Categories by Platform Owner)
+  const addShopCategory = useCallback(
+    async (payload: { name: string; detail_label: string }): Promise<ActionResult> => {
+      if (!user || user.role !== 'platform_admin') {
+        return { ok: false, error: 'Only Platform Owners can add shop categories.' };
+      }
+      const cleanName = payload.name.trim();
+      const slug = slugify(cleanName).replace(/-/g, '_');
+      if (!cleanName || !slug) {
+        return { ok: false, error: 'Category name is required.' };
+      }
+      if (state.shopCategories.some(c => c.slug === slug || c.name.toLowerCase() === cleanName.toLowerCase())) {
+        return { ok: false, error: `Category "${cleanName}" already exists.` };
+      }
+      const row: ShopCategoryRecord = {
+        id: 'sc-' + Date.now(),
+        slug,
+        name: cleanName,
+        detail_label: payload.detail_label.trim() || 'Hours & Specialties',
+        created_at: new Date().toISOString()
+      };
+      if (supabase) {
+        const { error } = await supabase.from('shop_categories').insert({
+          slug: row.slug,
+          name: row.name,
+          detail_label: row.detail_label
+        });
+        if (error) return { ok: false, error: error.message };
+        await hydrateFromSupabase(user.id);
+      } else {
+        setState(prev => ({ ...prev, shopCategories: [...prev.shopCategories, row] }));
+      }
+      showToast(`Added shop category "${row.name}"`);
+      return { ok: true };
+    },
+    [user, state.shopCategories, hydrateFromSupabase, showToast]
+  );
+
+  const saveShop = useCallback(
+    async (item: Omit<Shop, 'id'> & { id?: string }): Promise<ActionResult> => {
+      if (!canManageVillage(item.village_id)) return { ok: false, error: 'Permission denied for this village.' };
+      const row: Shop = { ...item, id: item.id || 'sh-' + Date.now() };
+      if (supabase) {
+        const { data, error } = item.id
+          ? await supabase.from('shops').update(item).eq('id', item.id).select().single()
+          : await supabase.from('shops').insert(item).select().single();
+        if (error) return { ok: false, error: error.message };
+        const shopId = (data as Shop)?.id || row.id;
+        if (item.category === 'hotel') await supabase.from('hotel').upsert({ shop_id: shopId });
+        if (item.category === 'chicken_stall') await supabase.from('chicken_stall').upsert({ shop_id: shopId });
+        if (item.category === 'grocery_store') await supabase.from('grocery_store').upsert({ shop_id: shopId });
+        if (item.category === 'medical_shop') await supabase.from('medical_shop').upsert({ shop_id: shopId });
+        await hydrateFromSupabase(user?.id || null);
+      } else {
+        setState(prev => ({
+          ...prev,
+          shops: item.id ? prev.shops.map(x => (x.id === item.id ? row : x)) : [row, ...prev.shops]
+        }));
+      }
+      showToast('Shop saved');
+      return { ok: true };
+    },
+    [canManageVillage, hydrateFromSupabase, user, showToast]
+  );
+
+  const deleteShop = useCallback(
+    async (id: string): Promise<ActionResult> => {
+      const target = state.shops.find(s => s.id === id);
+      if (target && !canManageVillage(target.village_id)) return { ok: false, error: 'Permission denied.' };
+      if (supabase) {
+        const { error } = await supabase.from('shops').delete().eq('id', id);
+        if (error) return { ok: false, error: error.message };
+      }
+      setState(prev => ({ ...prev, shops: prev.shops.filter(s => s.id !== id) }));
+      showToast('Shop deleted');
+      return { ok: true };
+    },
+    [state.shops, canManageVillage, showToast]
+  );
+
+  // Core Modules CRUD
   const saveBusRoute = useCallback(
     async (item: Omit<BusRoute, 'id'> & { id?: string }): Promise<ActionResult> => {
       if (!canManageVillage(item.village_id)) return { ok: false, error: 'Permission denied for this village.' };
@@ -804,7 +1135,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [state.bloodDonors, user, canManageVillage, showToast]
   );
 
-  // Dynamic Workflows (Section 4) + Automated Notifications (Section 5)
+  // Dynamic Workflows + Automated Alerts
   const submitIssue = useCallback(
     async (payload: { village_id: string; title: string; category: string; description: string }): Promise<ActionResult> => {
       if (!user) return { ok: false, error: 'Please sign in to submit an issue.' };
@@ -836,17 +1167,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } else {
         setState(prev => ({ ...prev, issues: [row, ...prev.issues] }));
       }
+      const villageAdmin = profiles.find(
+        p => p.role === 'village_admin' && p.village_id === row.village_id && !p.is_suspended
+      );
+      if (villageAdmin) {
+        await pushNotification(
+          villageAdmin.id,
+          row.village_id,
+          'issue',
+          `New community issue "${row.title}" reported by ${user.full_name}.`
+        );
+      }
       showToast('Community issue submitted');
       return { ok: true };
     },
-    [user, hydrateFromSupabase, showToast]
+    [user, profiles, hydrateFromSupabase, pushNotification, showToast]
   );
 
   const updateIssueStatus = useCallback(
     async (id: string, status: IssueStatus): Promise<ActionResult> => {
       const target = state.issues.find(i => i.id === id);
       if (!target || !canManageVillage(target.village_id)) {
-        return { ok: false, error: 'Only admins of this village can update issue statuses.' };
+        return { ok: false, error: 'Only active administrators of this village can update issue statuses.' };
       }
       const updated_at = new Date().toISOString();
       if (supabase) {
@@ -886,6 +1228,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         urgency: payload.urgency,
         notes: payload.notes.trim(),
         status: 'Open',
+        is_emergency: false,
+        emergency_status: 'None',
+        shared_donor_ids: [],
+        donor_responses: [],
         created_at: new Date().toISOString()
       };
       if (supabase) {
@@ -896,17 +1242,38 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           blood_group: row.blood_group,
           urgency: row.urgency,
           notes: row.notes,
-          status: 'Open'
+          status: 'Open',
+          is_emergency: false,
+          emergency_status: 'None'
         });
         if (error) return { ok: false, error: error.message };
         await hydrateFromSupabase(user.id);
       } else {
         setState(prev => ({ ...prev, bloodRequests: [row, ...prev.bloodRequests] }));
       }
+      // DFD 7.3: Notify matching opted-in donors in that village
+      const matchingDonors = state.bloodDonors.filter(
+        d =>
+          d.village_id === row.village_id &&
+          d.blood_group === row.blood_group &&
+          d.consent_settings &&
+          d.availability &&
+          d.user_id
+      );
+      for (const donor of matchingDonors) {
+        if (donor.user_id) {
+          await pushNotification(
+            donor.user_id,
+            row.village_id,
+            'blood',
+            `${row.urgency} blood request (${row.blood_group}) in your village. Open Blood Requests to respond.`
+          );
+        }
+      }
       showToast('Blood request submitted');
       return { ok: true };
     },
-    [user, hydrateFromSupabase, showToast]
+    [user, state.bloodDonors, hydrateFromSupabase, pushNotification, showToast]
   );
 
   const updateBloodRequestStatus = useCallback(
@@ -933,6 +1300,164 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return { ok: true };
     },
     [state.bloodRequests, canManageVillage, pushNotification, showToast]
+  );
+
+  // DFD 8.1: Village Admin raises cross-village emergency request to Platform Owner
+  const raiseEmergencyBloodRequest = useCallback(
+    async (requestId: string): Promise<ActionResult> => {
+      const target = state.bloodRequests.find(r => r.id === requestId);
+      if (!target || !canManageVillage(target.village_id)) {
+        return { ok: false, error: 'Only active village administrators can raise emergency blood support.' };
+      }
+      if (supabase) {
+        const { error } = await supabase
+          .from('blood_requests')
+          .update({ is_emergency: true, emergency_status: 'Pending Review' })
+          .eq('id', requestId);
+        if (error) return { ok: false, error: error.message };
+      }
+      setState(prev => ({
+        ...prev,
+        bloodRequests: prev.bloodRequests.map(r =>
+          r.id === requestId ? { ...r, is_emergency: true, emergency_status: 'Pending Review' } : r
+        )
+      }));
+      const platformOwner = profiles.find(p => p.role === 'platform_admin');
+      const village = state.villages.find(v => v.id === target.village_id);
+      if (platformOwner) {
+        await pushNotification(
+          platformOwner.id,
+          target.village_id,
+          'blood',
+          `Emergency blood support (${target.blood_group}) requested by ${village?.name || 'Village Admin'}.`
+        );
+      }
+      showToast('Emergency blood support escalated to Platform Owner');
+      return { ok: true };
+    },
+    [state.bloodRequests, state.villages, profiles, canManageVillage, pushNotification, showToast]
+  );
+
+  // DFD 8.2–8.4: Platform Owner approves/rejects emergency request & shares matching donors across villages
+  const reviewEmergencyBloodRequest = useCallback(
+    async (
+      requestId: string,
+      decision: 'Approved' | 'Rejected',
+      sharedDonorIds: string[] = []
+    ): Promise<ActionResult> => {
+      if (!user || user.role !== 'platform_admin') {
+        return { ok: false, error: 'Only Platform Owners can review emergency blood requests.' };
+      }
+      const target = state.bloodRequests.find(r => r.id === requestId);
+      if (!target) return { ok: false, error: 'Request not found.' };
+
+      const nextStatus: BloodRequestStatus =
+        decision === 'Approved' && sharedDonorIds.length > 0 ? 'Matched' : target.status;
+
+      if (supabase) {
+        const { error } = await supabase
+          .from('blood_requests')
+          .update({
+            emergency_status: decision,
+            shared_donor_ids: sharedDonorIds,
+            status: nextStatus
+          })
+          .eq('id', requestId);
+        if (error) return { ok: false, error: error.message };
+      }
+      setState(prev => ({
+        ...prev,
+        bloodRequests: prev.bloodRequests.map(r =>
+          r.id === requestId
+            ? {
+                ...r,
+                emergency_status: decision,
+                shared_donor_ids: sharedDonorIds,
+                status: nextStatus
+              }
+            : r
+        )
+      }));
+
+      const villageAdmin = profiles.find(
+        p => p.role === 'village_admin' && p.village_id === target.village_id
+      );
+      if (villageAdmin) {
+        await pushNotification(
+          villageAdmin.id,
+          target.village_id,
+          'blood',
+          decision === 'Approved'
+            ? `Emergency ${target.blood_group} support approved (${sharedDonorIds.length} cross-village donor(s) shared).`
+            : `Emergency ${target.blood_group} request was declined by Platform Owner.`
+        );
+      }
+      await pushNotification(
+        target.requester_id,
+        target.village_id,
+        'blood',
+        decision === 'Approved'
+          ? `Your emergency ${target.blood_group} request received cross-village donor support.`
+          : `Emergency escalation for ${target.blood_group} was reviewed and closed.`
+      );
+      showToast(
+        decision === 'Approved'
+          ? `Emergency request approved (${sharedDonorIds.length} donor(s) shared)`
+          : 'Emergency request declined'
+      );
+      return { ok: true };
+    },
+    [user, state.bloodRequests, profiles, pushNotification, showToast]
+  );
+
+  // DFD 5.6 / Level 0: Matching donor accepts or declines blood request
+  const respondToBloodRequest = useCallback(
+    async (requestId: string, decision: 'Accepted' | 'Declined'): Promise<ActionResult> => {
+      if (!user) return { ok: false, error: 'Please sign in to respond.' };
+      const target = state.bloodRequests.find(r => r.id === requestId);
+      if (!target) return { ok: false, error: 'Request not found.' };
+
+      const myDonor = state.bloodDonors.find(d => d.user_id === user.id);
+      const responseItem = {
+        donor_id: myDonor?.id || user.id,
+        donor_name: myDonor?.name || user.full_name,
+        blood_group: myDonor?.blood_group || target.blood_group,
+        decision,
+        responded_at: new Date().toISOString()
+      };
+
+      const existing = target.donor_responses || [];
+      const updatedResponses = [
+        ...existing.filter(r => r.donor_id !== responseItem.donor_id),
+        responseItem
+      ];
+      const nextStatus: BloodRequestStatus = decision === 'Accepted' ? 'Matched' : target.status;
+
+      if (supabase) {
+        const { error } = await supabase
+          .from('blood_requests')
+          .update({ donor_responses: updatedResponses, status: nextStatus })
+          .eq('id', requestId);
+        if (error) return { ok: false, error: error.message };
+      }
+
+      setState(prev => ({
+        ...prev,
+        bloodRequests: prev.bloodRequests.map(r =>
+          r.id === requestId ? { ...r, donor_responses: updatedResponses, status: nextStatus } : r
+        )
+      }));
+
+      await pushNotification(
+        target.requester_id,
+        target.village_id,
+        'blood',
+        `Donor ${responseItem.donor_name} (${responseItem.blood_group}) ${decision.toLowerCase()} your blood request.`
+      );
+      showToast(`Response recorded: ${decision}`);
+      return { ok: true };
+    },
+    [user, state.bloodRequests, state.bloodDonors, pushNotification, showToast]
   );
 
   const applyForJob = useCallback(
@@ -1109,8 +1634,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const resetDemoData = useCallback(() => {
     localStorage.removeItem(STORE_KEY);
-    setState(getInitialState());
-    showToast('Demo data reset to clean multi-village defaults');
+    setState(getDefaultState());
+    showToast('Platform data reset');
   }, [showToast]);
 
   const userNotifications = useMemo(() => {
@@ -1136,8 +1661,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     signIn,
     signUp,
     signOut,
+    profiles,
     villages: state.villages,
+    villageRequests: state.villageRequests,
     villageSettings: state.villageSettings,
+    shopCategories: state.shopCategories,
+    shops: state.shops,
     busRoutes: state.busRoutes,
     workers: state.workers,
     announcements: state.announcements,
@@ -1150,8 +1679,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     notifications: userNotifications,
     unreadNotificationsCount,
     createVillage,
+    submitVillageRequest,
+    reviewVillageRequest,
+    appointVillageAdmin,
+    toggleAdminSuspension,
     updateVillageSettings,
     uploadVillageLogo,
+    addShopCategory,
+    saveShop,
+    deleteShop,
     saveBusRoute,
     deleteBusRoute,
     saveWorker,
@@ -1167,6 +1703,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     updateIssueStatus,
     submitBloodRequest,
     updateBloodRequestStatus,
+    raiseEmergencyBloodRequest,
+    reviewEmergencyBloodRequest,
+    respondToBloodRequest,
     applyForJob,
     updateApplicationStatus,
     bookService,
@@ -1183,7 +1722,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-sm font-medium px-4 py-2.5 rounded-lg shadow-lg border border-slate-700 whitespace-nowrap"
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-[#18201A] text-white text-sm font-medium px-4 py-2.5 rounded-lg shadow-lg border border-[#2F3C32] whitespace-nowrap"
         >
           {toast}
         </div>

@@ -15,15 +15,15 @@ type WorkflowSlug = 'issues' | 'blood-requests' | 'applications' | 'bookings';
 
 function workflowBadgeColor(status: string): string {
   if (['Resolved', 'Fulfilled', 'Selected', 'Completed', 'Confirmed'].includes(status)) {
-    return 'text-emerald-700';
+    return 'text-[#14532D]';
   }
   if (['In Progress', 'Matched', 'Shortlisted'].includes(status)) {
-    return 'text-amber-700';
+    return 'text-[#A16207]';
   }
   if (['Rejected', 'Cancelled'].includes(status)) {
-    return 'text-red-700';
+    return 'text-[#B91C1C]';
   }
-  return 'text-blue-700';
+  return 'text-[#1D4ED8]';
 }
 
 export const WorkflowsPage: React.FC = () => {
@@ -38,6 +38,7 @@ export const WorkflowsPage: React.FC = () => {
     villages,
     jobVacancies,
     workers,
+    bloodDonors,
     issues,
     bloodRequests,
     jobApplications,
@@ -46,6 +47,8 @@ export const WorkflowsPage: React.FC = () => {
     updateIssueStatus,
     submitBloodRequest,
     updateBloodRequestStatus,
+    raiseEmergencyBloodRequest,
+    respondToBloodRequest,
     applyForJob,
     updateApplicationStatus,
     bookService,
@@ -58,19 +61,16 @@ export const WorkflowsPage: React.FC = () => {
 
   const defaultVillageId = user?.village_id || villages[0]?.id || '';
 
-  // Issue form
   const [issueVillageId, setIssueVillageId] = useState(defaultVillageId);
   const [issueTitle, setIssueTitle] = useState('');
   const [issueCategory, setIssueCategory] = useState('Road');
   const [issueDesc, setIssueDesc] = useState('');
 
-  // Blood request form
   const [bloodVillageId, setBloodVillageId] = useState(defaultVillageId);
   const [bloodGroup, setBloodGroup] = useState('O+');
   const [bloodUrgency, setBloodUrgency] = useState<BloodRequest['urgency']>('Urgent');
   const [bloodNotes, setBloodNotes] = useState('');
 
-  // Job application form
   const approvedJobs = useMemo(
     () => jobVacancies.filter(j => j.status === 'approved'),
     [jobVacancies]
@@ -79,7 +79,6 @@ export const WorkflowsPage: React.FC = () => {
   const [appResumeUrl, setAppResumeUrl] = useState('');
   const [appCoverNote, setAppCoverNote] = useState('');
 
-  // Service booking form
   const approvedWorkers = useMemo(
     () => workers.filter(w => w.publication_status === 'approved'),
     [workers]
@@ -92,18 +91,29 @@ export const WorkflowsPage: React.FC = () => {
   const canManageVillage = (vid: string) =>
     user?.role === 'platform_admin' || (user?.role === 'village_admin' && user.village_id === vid);
 
-  // Scope visible records per Section 4 & Section 6 RLS isolation
   const visibleIssues = useMemo(() => {
     if (user?.role === 'platform_admin') return issues;
     if (user?.role === 'village_admin') return issues.filter(i => i.village_id === user.village_id);
     return issues.filter(i => i.resident_id === user?.id);
   }, [issues, user]);
 
+  const myDonor = useMemo(
+    () => bloodDonors.find(d => d.user_id === user?.id && d.consent_settings),
+    [bloodDonors, user]
+  );
+
   const visibleBloodRequests = useMemo(() => {
     if (user?.role === 'platform_admin') return bloodRequests;
     if (user?.role === 'village_admin') return bloodRequests.filter(r => r.village_id === user.village_id);
-    return bloodRequests.filter(r => r.requester_id === user?.id);
-  }, [bloodRequests, user]);
+    return bloodRequests.filter(
+      r =>
+        r.requester_id === user?.id ||
+        (myDonor &&
+          r.village_id === myDonor.village_id &&
+          r.blood_group === myDonor.blood_group &&
+          r.status !== 'Fulfilled')
+    );
+  }, [bloodRequests, user, myDonor]);
 
   const visibleApplications = useMemo(() => {
     if (user?.role === 'platform_admin') return jobApplications;
@@ -189,10 +199,10 @@ export const WorkflowsPage: React.FC = () => {
   return (
     <WorkspaceLayout title={tabTitles[activeTab]}>
       <div className="space-y-6">
-        <div className="pb-6 border-b border-slate-200">
-          <h1 className="text-2xl font-bold text-slate-900">{tabTitles[activeTab]}</h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Interactive resident submissions and admin/provider status workflows with automatic notifications.
+        <div className="pb-6 border-b border-[#E2E4DC]">
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#18201A]">{tabTitles[activeTab]}</h1>
+          <p className="text-sm text-[#556157] mt-1">
+            Submit community requests and track live updates from your village office or service provider.
           </p>
         </div>
 
@@ -208,10 +218,10 @@ export const WorkflowsPage: React.FC = () => {
             <Link
               key={slug}
               to={`/workflows/${slug}`}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap transition-colors ${
                 activeTab === slug
-                  ? 'bg-emerald-700 text-white border-emerald-700'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  ? 'bg-[#14532D] text-white border-[#14532D]'
+                  : 'bg-white text-[#334036] border-[#E2E4DC] hover:bg-[#F2F4EE]'
               }`}
             >
               {label}
@@ -221,18 +231,18 @@ export const WorkflowsPage: React.FC = () => {
 
         <div className="grid lg:grid-cols-12 gap-6 items-start">
           {/* Left Form Panel */}
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6">
+          <div className="lg:col-span-5 bg-white border border-[#E2E4DC] rounded-xl p-6">
             {activeTab === 'issues' && (
               <form onSubmit={handleIssueSubmit} className="space-y-4">
-                <h2 className="text-base font-semibold text-slate-900 pb-3 border-b border-slate-200">
-                  Submit a Community Issue
+                <h2 className="text-lg font-bold text-[#18201A] pb-3 border-b border-[#E2E4DC]">
+                  Report a Community Issue
                 </h2>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Village</label>
+                  <label className="block text-xs font-semibold text-[#334036] mb-1">Village</label>
                   <select
                     value={issueVillageId}
                     onChange={e => setIssueVillageId(e.target.value)}
-                    className="w-full h-9 px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                    className="w-full h-9 px-2.5 rounded-lg border border-[#D4D8CE] text-xs bg-white"
                   >
                     {villages.map(v => (
                       <option key={v.id} value={v.id}>{v.name}</option>
@@ -240,21 +250,21 @@ export const WorkflowsPage: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Issue Title</label>
+                  <label className="block text-xs font-semibold text-[#334036] mb-1">Issue Title</label>
                   <input
                     required
                     value={issueTitle}
                     onChange={e => setIssueTitle(e.target.value)}
                     placeholder="e.g. Broken streetlight near Ward 2"
-                    className="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs"
+                    className="w-full h-9 px-3 rounded-lg border border-[#D4D8CE] text-xs"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Category</label>
+                  <label className="block text-xs font-semibold text-[#334036] mb-1">Category</label>
                   <select
                     value={issueCategory}
                     onChange={e => setIssueCategory(e.target.value)}
-                    className="w-full h-9 px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                    className="w-full h-9 px-2.5 rounded-lg border border-[#D4D8CE] text-xs bg-white"
                   >
                     <option value="Road">Damaged Road</option>
                     <option value="Water">Water Supply</option>
@@ -264,17 +274,17 @@ export const WorkflowsPage: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Description</label>
+                  <label className="block text-xs font-semibold text-[#334036] mb-1">Description</label>
                   <textarea
                     required
                     rows={3}
                     value={issueDesc}
                     onChange={e => setIssueDesc(e.target.value)}
                     placeholder="Exact landmark and issue details…"
-                    className="w-full p-2.5 rounded-lg border border-slate-300 text-xs"
+                    className="w-full p-2.5 rounded-lg border border-[#D4D8CE] text-xs"
                   />
                 </div>
-                <button type="submit" className="w-full h-9 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 cursor-pointer">
+                <button type="submit" className="w-full h-9 rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#0F3F22] transition-colors cursor-pointer">
                   Submit Issue Report
                 </button>
               </form>
@@ -282,15 +292,15 @@ export const WorkflowsPage: React.FC = () => {
 
             {activeTab === 'blood-requests' && (
               <form onSubmit={handleBloodSubmit} className="space-y-4">
-                <h2 className="text-base font-semibold text-slate-900 pb-3 border-b border-slate-200">
+                <h2 className="text-lg font-bold text-[#18201A] pb-3 border-b border-[#E2E4DC]">
                   Request Blood Support
                 </h2>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Village</label>
+                  <label className="block text-xs font-semibold text-[#334036] mb-1">Village</label>
                   <select
                     value={bloodVillageId}
                     onChange={e => setBloodVillageId(e.target.value)}
-                    className="w-full h-9 px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                    className="w-full h-9 px-2.5 rounded-lg border border-[#D4D8CE] text-xs bg-white"
                   >
                     {villages.map(v => (
                       <option key={v.id} value={v.id}>{v.name}</option>
@@ -299,11 +309,11 @@ export const WorkflowsPage: React.FC = () => {
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Blood Group</label>
+                    <label className="block text-xs font-semibold text-[#334036] mb-1">Blood Group</label>
                     <select
                       value={bloodGroup}
                       onChange={e => setBloodGroup(e.target.value)}
-                      className="w-full h-9 px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                      className="w-full h-9 px-2.5 rounded-lg border border-[#D4D8CE] text-xs bg-white"
                     >
                       {['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'].map(bg => (
                         <option key={bg} value={bg}>{bg}</option>
@@ -311,11 +321,11 @@ export const WorkflowsPage: React.FC = () => {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Urgency</label>
+                    <label className="block text-xs font-semibold text-[#334036] mb-1">Urgency</label>
                     <select
                       value={bloodUrgency}
                       onChange={e => setBloodUrgency(e.target.value as BloodRequest['urgency'])}
-                      className="w-full h-9 px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                      className="w-full h-9 px-2.5 rounded-lg border border-[#D4D8CE] text-xs bg-white"
                     >
                       <option value="Normal">Normal</option>
                       <option value="Urgent">Urgent</option>
@@ -324,17 +334,17 @@ export const WorkflowsPage: React.FC = () => {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Hospital / Notes</label>
+                  <label className="block text-xs font-semibold text-[#334036] mb-1">Hospital / Notes</label>
                   <textarea
                     required
                     rows={3}
                     value={bloodNotes}
                     onChange={e => setBloodNotes(e.target.value)}
                     placeholder="Hospital name, ward, and required timeframe…"
-                    className="w-full p-2.5 rounded-lg border border-slate-300 text-xs"
+                    className="w-full p-2.5 rounded-lg border border-[#D4D8CE] text-xs"
                   />
                 </div>
-                <button type="submit" className="w-full h-9 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 cursor-pointer">
+                <button type="submit" className="w-full h-9 rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#0F3F22] transition-colors cursor-pointer">
                   Submit Blood Request
                 </button>
               </form>
@@ -342,19 +352,19 @@ export const WorkflowsPage: React.FC = () => {
 
             {activeTab === 'applications' && (
               <form onSubmit={handleApplySubmit} className="space-y-4">
-                <h2 className="text-base font-semibold text-slate-900 pb-3 border-b border-slate-200">
+                <h2 className="text-lg font-bold text-[#18201A] pb-3 border-b border-[#E2E4DC]">
                   Apply for Local Job
                 </h2>
                 {approvedJobs.length === 0 ? (
-                  <p className="text-xs text-slate-500">No approved job openings available right now.</p>
+                  <p className="text-xs text-[#556157]">No approved job openings available right now.</p>
                 ) : (
                   <>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Select Vacancy</label>
+                      <label className="block text-xs font-semibold text-[#334036] mb-1">Select Vacancy</label>
                       <select
                         value={appVacancyId || approvedJobs[0]?.id}
                         onChange={e => setAppVacancyId(e.target.value)}
-                        className="w-full h-9 px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                        className="w-full h-9 px-2.5 rounded-lg border border-[#D4D8CE] text-xs bg-white"
                       >
                         {approvedJobs.map(j => (
                           <option key={j.id} value={j.id}>
@@ -364,27 +374,27 @@ export const WorkflowsPage: React.FC = () => {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Resume URL (optional)</label>
+                      <label className="block text-xs font-semibold text-[#334036] mb-1">Resume URL (optional)</label>
                       <input
                         type="url"
                         value={appResumeUrl}
                         onChange={e => setAppResumeUrl(e.target.value)}
                         placeholder="https://example.com/resume.pdf"
-                        className="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs"
+                        className="w-full h-9 px-3 rounded-lg border border-[#D4D8CE] text-xs"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Cover Note</label>
+                      <label className="block text-xs font-semibold text-[#334036] mb-1">Cover Note</label>
                       <textarea
                         required
                         rows={3}
                         value={appCoverNote}
                         onChange={e => setAppCoverNote(e.target.value)}
                         placeholder="Relevant local experience and availability…"
-                        className="w-full p-2.5 rounded-lg border border-slate-300 text-xs"
+                        className="w-full p-2.5 rounded-lg border border-[#D4D8CE] text-xs"
                       />
                     </div>
-                    <button type="submit" className="w-full h-9 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 cursor-pointer">
+                    <button type="submit" className="w-full h-9 rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#0F3F22] transition-colors cursor-pointer">
                       Submit Application
                     </button>
                   </>
@@ -394,19 +404,19 @@ export const WorkflowsPage: React.FC = () => {
 
             {activeTab === 'bookings' && (
               <form onSubmit={handleBookingSubmit} className="space-y-4">
-                <h2 className="text-base font-semibold text-slate-900 pb-3 border-b border-slate-200">
+                <h2 className="text-lg font-bold text-[#18201A] pb-3 border-b border-[#E2E4DC]">
                   Book a Local Service Provider
                 </h2>
                 {approvedWorkers.length === 0 ? (
-                  <p className="text-xs text-slate-500">No approved service workers available right now.</p>
+                  <p className="text-xs text-[#556157]">No approved service workers available right now.</p>
                 ) : (
                   <>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Service Provider</label>
+                      <label className="block text-xs font-semibold text-[#334036] mb-1">Service Provider</label>
                       <select
                         value={bookingWorkerId || approvedWorkers[0]?.id}
                         onChange={e => setBookingWorkerId(e.target.value)}
-                        className="w-full h-9 px-2.5 rounded-lg border border-slate-300 text-xs bg-white"
+                        className="w-full h-9 px-2.5 rounded-lg border border-[#D4D8CE] text-xs bg-white"
                       >
                         {approvedWorkers.map(w => (
                           <option key={w.id} value={w.id}>
@@ -416,27 +426,27 @@ export const WorkflowsPage: React.FC = () => {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Preferred Date &amp; Time</label>
+                      <label className="block text-xs font-semibold text-[#334036] mb-1">Preferred Date &amp; Time</label>
                       <input
                         required
                         value={bookingTime}
                         onChange={e => setBookingTime(e.target.value)}
                         placeholder="e.g. 2026-12-12 09:30 AM"
-                        className="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs"
+                        className="w-full h-9 px-3 rounded-lg border border-[#D4D8CE] text-xs"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Work Details / Address</label>
+                      <label className="block text-xs font-semibold text-[#334036] mb-1">Work Details / Address</label>
                       <textarea
                         required
                         rows={3}
                         value={bookingNotes}
                         onChange={e => setBookingNotes(e.target.value)}
                         placeholder="Ward number, house name, and work needed…"
-                        className="w-full p-2.5 rounded-lg border border-slate-300 text-xs"
+                        className="w-full p-2.5 rounded-lg border border-[#D4D8CE] text-xs"
                       />
                     </div>
-                    <button type="submit" className="w-full h-9 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 cursor-pointer">
+                    <button type="submit" className="w-full h-9 rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#0F3F22] transition-colors cursor-pointer">
                       Request Booking
                     </button>
                   </>
@@ -446,22 +456,22 @@ export const WorkflowsPage: React.FC = () => {
           </div>
 
           {/* Right Tracker / Review List */}
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6">
-            <h2 className="text-base font-semibold text-slate-900 pb-3 border-b border-slate-200 mb-4">
+          <div className="lg:col-span-7 bg-white border border-[#E2E4DC] rounded-xl p-6">
+            <h2 className="text-lg font-bold text-[#18201A] pb-3 border-b border-[#E2E4DC] mb-4">
               {isAdmin || isProvider ? 'Review & Status Management' : 'Your Submitted Requests'}
             </h2>
 
             {activeTab === 'issues' && (
-              <div className="divide-y divide-slate-200">
+              <div className="divide-y divide-[#E2E4DC]">
                 {visibleIssues.length === 0 ? (
-                  <p className="py-8 text-center text-sm text-slate-500">No community issues recorded yet.</p>
+                  <p className="py-8 text-center text-sm text-[#556157]">No community issues recorded yet.</p>
                 ) : (
                   visibleIssues.map(i => (
                     <div key={i.id} className="py-4 first:pt-0 last:pb-0 space-y-1.5">
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <div className="text-sm font-semibold text-slate-900">{i.title}</div>
-                          <div className="text-xs text-slate-500 font-mono-num">
+                          <div className="text-sm font-semibold text-[#18201A]">{i.title}</div>
+                          <div className="text-xs text-[#556157] font-mono-num">
                             {villageName(i.village_id)} · {i.category} · {i.resident_name} · {new Date(i.created_at).toLocaleDateString()}
                           </div>
                         </div>
@@ -469,7 +479,7 @@ export const WorkflowsPage: React.FC = () => {
                           <select
                             value={i.status}
                             onChange={e => void updateIssueStatus(i.id, e.target.value as IssueStatus)}
-                            className={`h-8 px-2 rounded border border-slate-200 text-xs font-semibold bg-white ${workflowBadgeColor(i.status)}`}
+                            className={`h-8 px-2 rounded border border-[#E2E4DC] text-xs font-semibold bg-white ${workflowBadgeColor(i.status)}`}
                           >
                             <option value="Submitted">Submitted</option>
                             <option value="In Progress">In Progress</option>
@@ -479,7 +489,7 @@ export const WorkflowsPage: React.FC = () => {
                           <span className={`text-xs font-semibold ${workflowBadgeColor(i.status)}`}>{i.status}</span>
                         )}
                       </div>
-                      <p className="text-sm text-slate-600">{i.description}</p>
+                      <p className="text-sm text-[#556157]">{i.description}</p>
                     </div>
                   ))
                 )}
@@ -487,47 +497,151 @@ export const WorkflowsPage: React.FC = () => {
             )}
 
             {activeTab === 'blood-requests' && (
-              <div className="divide-y divide-slate-200">
+              <div className="divide-y divide-[#E2E4DC]">
                 {visibleBloodRequests.length === 0 ? (
-                  <p className="py-8 text-center text-sm text-slate-500">No blood requests submitted yet.</p>
+                  <p className="py-8 text-center text-sm text-[#556157]">No blood requests submitted yet.</p>
                 ) : (
-                  visibleBloodRequests.map(r => (
-                    <div key={r.id} className="py-4 first:pt-0 last:pb-0 space-y-1.5">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <div className="text-sm font-semibold text-slate-900">
-                            <span className="font-mono-num text-emerald-700 mr-2">{r.blood_group}</span>
-                            {r.urgency} Request
+                  visibleBloodRequests.map(r => {
+                    const sharedDonors = (r.shared_donor_ids || [])
+                      .map(id => bloodDonors.find(d => d.id === id))
+                      .filter(Boolean);
+                    const donorResponses = r.donor_responses || [];
+                    const canRespondAsDonor =
+                      user &&
+                      r.requester_id !== user.id &&
+                      r.status !== 'Fulfilled' &&
+                      (myDonor
+                        ? myDonor.village_id === r.village_id && myDonor.blood_group === r.blood_group
+                        : user.role === 'resident');
+                    const myDecision = donorResponses.find(
+                      resp => resp.donor_id === (myDonor?.id || user?.id)
+                    )?.decision;
+
+                    return (
+                      <div key={r.id} className="py-4 first:pt-0 last:pb-0 space-y-2.5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <div className="text-sm font-semibold text-[#18201A]">
+                              <span className="font-mono-num text-[#14532D] mr-2">{r.blood_group}</span>
+                              {r.urgency} Request
+                              {r.is_emergency && (
+                                <span className="ml-2 text-xs font-semibold text-[#A16207]">
+                                  · Emergency ({r.emergency_status || 'Pending Review'})
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs text-[#556157] font-mono-num">
+                              {villageName(r.village_id)} · {r.requester_name} · {new Date(r.created_at).toLocaleDateString()}
+                            </div>
                           </div>
-                          <div className="text-xs text-slate-500 font-mono-num">
-                            {villageName(r.village_id)} · {r.requester_name} · {new Date(r.created_at).toLocaleDateString()}
-                          </div>
+                          {canManageVillage(r.village_id) ? (
+                            <select
+                              value={r.status}
+                              onChange={e => void updateBloodRequestStatus(r.id, e.target.value as BloodRequestStatus)}
+                              className={`h-8 px-2 rounded border border-[#E2E4DC] text-xs font-semibold bg-white ${workflowBadgeColor(r.status)}`}
+                            >
+                              <option value="Open">Open</option>
+                              <option value="Matched">Matched</option>
+                              <option value="Fulfilled">Fulfilled</option>
+                            </select>
+                          ) : (
+                            <span className={`text-xs font-semibold ${workflowBadgeColor(r.status)}`}>{r.status}</span>
+                          )}
                         </div>
-                        {canManageVillage(r.village_id) ? (
-                          <select
-                            value={r.status}
-                            onChange={e => void updateBloodRequestStatus(r.id, e.target.value as BloodRequestStatus)}
-                            className={`h-8 px-2 rounded border border-slate-200 text-xs font-semibold bg-white ${workflowBadgeColor(r.status)}`}
-                          >
-                            <option value="Open">Open</option>
-                            <option value="Matched">Matched</option>
-                            <option value="Fulfilled">Fulfilled</option>
-                          </select>
-                        ) : (
-                          <span className={`text-xs font-semibold ${workflowBadgeColor(r.status)}`}>{r.status}</span>
+                        <p className="text-sm text-[#556157]">{r.notes}</p>
+
+                        {/* Village Admin Emergency Escalation (DFD 8.1) */}
+                        {canManageVillage(r.village_id) && !r.is_emergency && r.status !== 'Fulfilled' && (
+                          <div className="pt-1">
+                            <button
+                              type="button"
+                              onClick={() => void raiseEmergencyBloodRequest(r.id)}
+                              className="h-8 px-3 rounded-lg border border-[#A16207] text-[#A16207] text-xs font-semibold hover:bg-[#FEFCE8] transition-colors cursor-pointer"
+                            >
+                              Raise Emergency Request to Platform Owner
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Shared Cross-Village Donor Details (DFD 8.4) */}
+                        {sharedDonors.length > 0 && (canManageVillage(r.village_id) || r.requester_id === user?.id) && (
+                          <div className="bg-[#EEF5F0]/70 border border-[#D3E3D8] rounded-lg p-3 space-y-1.5">
+                            <div className="text-xs font-semibold text-[#14532D]">
+                              Cross-Village Donors Shared by Platform Owner
+                            </div>
+                            <div className="divide-y divide-[#D3E3D8]">
+                              {sharedDonors.map(d =>
+                                d ? (
+                                  <div key={d.id} className="py-1.5 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                    <span className="font-medium text-[#18201A]">
+                                      {d.name} ({d.blood_group}) — {villageName(d.village_id)} · {d.location}
+                                    </span>
+                                    <span className="font-mono-num font-semibold text-[#14532D]">{d.phone}</span>
+                                  </div>
+                                ) : null
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Donor Reply Actions (DFD 5.6 / Level 0) */}
+                        {canRespondAsDonor && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => void respondToBloodRequest(r.id, 'Accepted')}
+                              className={`h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                                myDecision === 'Accepted'
+                                  ? 'bg-[#14532D] text-white'
+                                  : 'bg-[#EEF5F0] text-[#14532D] hover:bg-[#DCECE1]'
+                              }`}
+                            >
+                              {myDecision === 'Accepted' ? 'Accepted' : 'Accept Request'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void respondToBloodRequest(r.id, 'Declined')}
+                              className={`h-8 px-3 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                                myDecision === 'Declined'
+                                  ? 'border-[#B91C1C] bg-[#FEF2F2] text-[#B91C1C]'
+                                  : 'border-[#E2E4DC] bg-white text-[#556157] hover:bg-[#F2F4EE]'
+                              }`}
+                            >
+                              {myDecision === 'Declined' ? 'Declined' : 'Decline'}
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Recorded Donor Replies */}
+                        {donorResponses.length > 0 && (
+                          <div className="text-xs text-[#556157] space-y-1 pt-1">
+                            {donorResponses.map(resp => (
+                              <div key={resp.donor_id} className="font-mono-num">
+                                Donor {resp.donor_name} ({resp.blood_group}):{' '}
+                                <span
+                                  className={
+                                    resp.decision === 'Accepted'
+                                      ? 'font-semibold text-[#14532D]'
+                                      : 'font-semibold text-[#B91C1C]'
+                                  }
+                                >
+                                  {resp.decision}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
                         )}
                       </div>
-                      <p className="text-sm text-slate-600">{r.notes}</p>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             )}
 
             {activeTab === 'applications' && (
-              <div className="divide-y divide-slate-200">
+              <div className="divide-y divide-[#E2E4DC]">
                 {visibleApplications.length === 0 ? (
-                  <p className="py-8 text-center text-sm text-slate-500">No job applications submitted yet.</p>
+                  <p className="py-8 text-center text-sm text-[#556157]">No job applications submitted yet.</p>
                 ) : (
                   visibleApplications.map(a => {
                     const job = jobVacancies.find(j => j.id === a.vacancy_id);
@@ -536,10 +650,10 @@ export const WorkflowsPage: React.FC = () => {
                       <div key={a.id} className="py-4 first:pt-0 last:pb-0 space-y-1.5">
                         <div className="flex items-start justify-between gap-3">
                           <div>
-                            <div className="text-sm font-semibold text-slate-900">
+                            <div className="text-sm font-semibold text-[#18201A]">
                               {job?.title || 'Job Vacancy'} — {a.applicant_name}
                             </div>
-                            <div className="text-xs text-slate-500 font-mono-num">
+                            <div className="text-xs text-[#556157] font-mono-num">
                               {villageName(a.village_id)} · Applied {new Date(a.applied_at).toLocaleDateString()}
                             </div>
                           </div>
@@ -547,7 +661,7 @@ export const WorkflowsPage: React.FC = () => {
                             <select
                               value={a.status}
                               onChange={e => void updateApplicationStatus(a.id, e.target.value as ApplicationStatus)}
-                              className={`h-8 px-2 rounded border border-slate-200 text-xs font-semibold bg-white ${workflowBadgeColor(a.status)}`}
+                              className={`h-8 px-2 rounded border border-[#E2E4DC] text-xs font-semibold bg-white ${workflowBadgeColor(a.status)}`}
                             >
                               <option value="Applied">Applied</option>
                               <option value="Shortlisted">Shortlisted</option>
@@ -558,15 +672,15 @@ export const WorkflowsPage: React.FC = () => {
                             <span className={`text-xs font-semibold ${workflowBadgeColor(a.status)}`}>{a.status}</span>
                           )}
                         </div>
-                        <p className="text-sm text-slate-600">{a.cover_note}</p>
+                        <p className="text-sm text-[#556157]">{a.cover_note}</p>
                         {safeResume && (
                           <a
                             href={safeResume}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-block text-xs font-semibold text-emerald-700 hover:underline"
+                            className="inline-block text-xs font-semibold text-[#14532D] hover:underline"
                           >
-                            View Resume Link &rarr;
+                            View Resume &rarr;
                           </a>
                         )}
                       </div>
@@ -577,9 +691,9 @@ export const WorkflowsPage: React.FC = () => {
             )}
 
             {activeTab === 'bookings' && (
-              <div className="divide-y divide-slate-200">
+              <div className="divide-y divide-[#E2E4DC]">
                 {visibleBookings.length === 0 ? (
-                  <p className="py-8 text-center text-sm text-slate-500">No service bookings yet.</p>
+                  <p className="py-8 text-center text-sm text-[#556157]">No service bookings yet.</p>
                 ) : (
                   visibleBookings.map(b => {
                     const canUpdateBooking = isProvider || canManageVillage(b.village_id);
@@ -587,10 +701,10 @@ export const WorkflowsPage: React.FC = () => {
                       <div key={b.id} className="py-4 first:pt-0 last:pb-0 space-y-1.5">
                         <div className="flex items-start justify-between gap-3">
                           <div>
-                            <div className="text-sm font-semibold text-slate-900">
+                            <div className="text-sm font-semibold text-[#18201A]">
                               {b.service} · {b.provider_name}
                             </div>
-                            <div className="text-xs text-slate-500 font-mono-num">
+                            <div className="text-xs text-[#556157] font-mono-num">
                               {villageName(b.village_id)} · Client: {b.resident_name} · {b.requested_time}
                             </div>
                           </div>
@@ -598,7 +712,7 @@ export const WorkflowsPage: React.FC = () => {
                             <select
                               value={b.status}
                               onChange={e => void updateBookingStatus(b.id, e.target.value as BookingStatus)}
-                              className={`h-8 px-2 rounded border border-slate-200 text-xs font-semibold bg-white ${workflowBadgeColor(b.status)}`}
+                              className={`h-8 px-2 rounded border border-[#E2E4DC] text-xs font-semibold bg-white ${workflowBadgeColor(b.status)}`}
                             >
                               <option value="Requested">Requested</option>
                               <option value="Confirmed">Confirmed</option>
@@ -609,7 +723,7 @@ export const WorkflowsPage: React.FC = () => {
                             <span className={`text-xs font-semibold ${workflowBadgeColor(b.status)}`}>{b.status}</span>
                           )}
                         </div>
-                        <p className="text-sm text-slate-600">{b.notes}</p>
+                        <p className="text-sm text-[#556157]">{b.notes}</p>
                       </div>
                     );
                   })

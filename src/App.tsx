@@ -23,7 +23,8 @@ export const App: React.FC = () => {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/village/:slug" element={<PublicVillagePage />} />
 
-          {/* Publicly browsable Core Module routes (Section 3) */}
+          {/* Publicly browsable civic directories & module pages */}
+          <Route path="/directory" element={<DirectoryPage />} />
           <Route path="/modules/:module" element={<CoreModulesPage />} />
 
           <Route
@@ -31,14 +32,6 @@ export const App: React.FC = () => {
             element={
               <ProtectedRoute>
                 <DashboardPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/directory"
-            element={
-              <ProtectedRoute>
-                <DirectoryPage />
               </ProtectedRoute>
             }
           />

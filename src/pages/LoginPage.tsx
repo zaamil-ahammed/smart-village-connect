@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { DEMO_ACCOUNTS } from '../data/seedData';
+import { ArrowLeft } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import { AUTH_FEATURE_IMAGE } from '../data/villageVisuals';
 import type { UserRole } from '../types';
 
 export const LoginPage: React.FC = () => {
-  const { user, signIn, signUp, villages, isSupabaseMode, t } = useStore();
+  const { user, signIn, signUp, villages, t } = useStore();
   const navigate = useNavigate();
 
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
@@ -46,35 +47,56 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-2 bg-slate-50">
-      <aside className="bg-slate-900 text-white p-8 sm:p-12 flex flex-col justify-between">
-        <Link to="/" className="flex items-center gap-2.5 font-bold tracking-tight whitespace-nowrap w-fit">
-          <span className="w-7 h-7 rounded-md bg-emerald-600 text-white flex items-center justify-center text-xs font-bold">
-            SV
-          </span>
-          <span>{t('brand')}</span>
-        </Link>
-
-        <div className="max-w-md space-y-4 my-12">
-          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white">
-            Connected governance for every village.
-          </h1>
-          <p className="text-slate-300 text-sm sm:text-base leading-relaxed">
-            Sign in to manage your village website, approve public listings, track resident issues,
-            coordinate blood requests, or manage service provider bookings.
-          </p>
+    <div className="min-h-screen grid lg:grid-cols-2 bg-[#F9FAF8]">
+      <aside className="bg-[#14532D] text-white p-8 sm:p-12 flex flex-col justify-between gap-8">
+        <div className="flex items-center justify-between gap-4">
+          <Link to="/" className="flex items-center gap-2.5 font-semibold tracking-tight whitespace-nowrap w-fit">
+            <span className="w-8 h-8 rounded-lg bg-white text-[#14532D] flex items-center justify-center text-xs font-bold">
+              SV
+            </span>
+            <span className="font-display text-lg">{t('brand')}</span>
+          </Link>
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-white/80 hover:text-white"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Showcase</span>
+          </Link>
         </div>
 
-        <div className="text-xs text-slate-400">
-          {isSupabaseMode
-            ? 'Connected to External Supabase Auth & PostgreSQL'
-            : 'Preview Mode active · Configure VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY for live Supabase'}
+        <div className="max-w-md space-y-6">
+          <div className="space-y-3">
+            <div className="text-xs font-semibold uppercase tracking-[0.12em] text-[#FDE68A]">
+              Citizen &amp; Panchayat Access
+            </div>
+            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white leading-tight">
+              A connected civic square for your village.
+            </h1>
+            <p className="text-white/80 text-sm sm:text-base leading-relaxed">
+              Sign in to report local issues, apply for jobs, book verified tradespeople, or manage
+              your village&apos;s public website and community notices.
+            </p>
+          </div>
+
+          <div className="rounded-xl overflow-hidden border border-white/15 bg-[#0F3F22]">
+            <img
+              src={AUTH_FEATURE_IMAGE}
+              alt="Riverside village community library pavilion"
+              referrerPolicy="no-referrer"
+              className="w-full h-44 object-cover"
+            />
+          </div>
+        </div>
+
+        <div className="text-xs text-white/70">
+          Serving local panchayats, residents, and verified community service providers.
         </div>
       </aside>
 
       <main className="flex items-center justify-center p-6 sm:p-10">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-6 sm:p-8">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg mb-6">
+        <div className="w-full max-w-md bg-white border border-[#E2E4DC] rounded-xl p-6 sm:p-8">
+          <div className="flex items-center gap-1 p-1 bg-[#F2F4EE] rounded-lg mb-6">
             <button
               type="button"
               onClick={() => {
@@ -82,7 +104,7 @@ export const LoginPage: React.FC = () => {
                 setError(null);
               }}
               className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                mode === 'signin' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                mode === 'signin' ? 'bg-white text-[#18201A]' : 'text-[#556157] hover:text-[#18201A]'
               }`}
             >
               {t('signIn')}
@@ -94,27 +116,27 @@ export const LoginPage: React.FC = () => {
                 setError(null);
               }}
               className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                mode === 'signup' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                mode === 'signup' ? 'bg-white text-[#18201A]' : 'text-[#556157] hover:text-[#18201A]'
               }`}
             >
               {t('signUp')}
             </button>
           </div>
 
-          <h2 className="text-xl font-bold text-slate-900">
-            {mode === 'signin' ? 'Sign in to your account' : 'Create a village account'}
+          <h2 className="text-2xl font-bold text-[#18201A]">
+            {mode === 'signin' ? 'Welcome back' : 'Create your account'}
           </h2>
-          <p className="text-sm text-slate-500 mt-1 mb-6">
+          <p className="text-sm text-[#556157] mt-1 mb-6">
             {mode === 'signin'
-              ? 'Enter your email and password or select a test role below.'
-              : 'Register as a resident, service provider, or village admin.'}
+              ? 'Sign in with your registered email and password.'
+              : 'Register to access village requests, job applications, and bookings.'}
           </p>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === 'signup' && (
               <>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5" htmlFor="signup-name">
+                  <label className="block text-xs font-semibold text-[#334036] mb-1.5" htmlFor="signup-name">
                     Full Name
                   </label>
                   <input
@@ -124,20 +146,20 @@ export const LoginPage: React.FC = () => {
                     value={fullName}
                     onChange={e => setFullName(e.target.value)}
                     placeholder="e.g. Ananya Krishnan"
-                    className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-emerald-700"
+                    className="w-full h-10 px-3 rounded-lg border border-[#D4D8CE] text-sm text-[#18201A] focus:outline-none focus:border-[#14532D]"
                   />
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5" htmlFor="signup-role">
-                      Role
+                    <label className="block text-xs font-semibold text-[#334036] mb-1.5" htmlFor="signup-role">
+                      Account Type
                     </label>
                     <select
                       id="signup-role"
                       value={role}
                       onChange={e => setRole(e.target.value as UserRole)}
-                      className="w-full h-10 px-2.5 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:border-emerald-700"
+                      className="w-full h-10 px-2.5 rounded-lg border border-[#D4D8CE] text-sm bg-white text-[#18201A] focus:outline-none focus:border-[#14532D]"
                     >
                       <option value="resident">Resident</option>
                       <option value="service_provider">Service Provider</option>
@@ -145,14 +167,14 @@ export const LoginPage: React.FC = () => {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5" htmlFor="signup-village">
+                    <label className="block text-xs font-semibold text-[#334036] mb-1.5" htmlFor="signup-village">
                       Village
                     </label>
                     <select
                       id="signup-village"
                       value={villageId}
                       onChange={e => setVillageId(e.target.value)}
-                      className="w-full h-10 px-2.5 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:border-emerald-700"
+                      className="w-full h-10 px-2.5 rounded-lg border border-[#D4D8CE] text-sm bg-white text-[#18201A] focus:outline-none focus:border-[#14532D]"
                     >
                       {villages.map(v => (
                         <option key={v.id} value={v.id}>
@@ -166,8 +188,8 @@ export const LoginPage: React.FC = () => {
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5" htmlFor="auth-email">
-                Email
+              <label className="block text-xs font-semibold text-[#334036] mb-1.5" htmlFor="auth-email">
+                Email Address
               </label>
               <input
                 id="auth-email"
@@ -175,13 +197,13 @@ export const LoginPage: React.FC = () => {
                 required
                 value={email}
                 onChange={e => setEmail(e.target.value)}
-                placeholder="admin@village.gov.in"
-                className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-emerald-700"
+                placeholder="name@example.in"
+                className="w-full h-10 px-3 rounded-lg border border-[#D4D8CE] text-sm text-[#18201A] focus:outline-none focus:border-[#14532D]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5" htmlFor="auth-password">
+              <label className="block text-xs font-semibold text-[#334036] mb-1.5" htmlFor="auth-password">
                 Password
               </label>
               <input
@@ -190,8 +212,8 @@ export const LoginPage: React.FC = () => {
                 required
                 value={password}
                 onChange={e => setPassword(e.target.value)}
-                placeholder="Enter password"
-                className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-emerald-700"
+                placeholder="Enter your password"
+                className="w-full h-10 px-3 rounded-lg border border-[#D4D8CE] text-sm text-[#18201A] focus:outline-none focus:border-[#14532D]"
               />
             </div>
 
@@ -204,34 +226,11 @@ export const LoginPage: React.FC = () => {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full h-10 rounded-lg bg-emerald-700 text-white text-sm font-semibold hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+              className="w-full h-10 rounded-lg bg-[#14532D] text-white text-sm font-semibold hover:bg-[#0F3F22] transition-colors disabled:opacity-60 cursor-pointer"
             >
               {submitting ? 'Please wait…' : mode === 'signin' ? t('signIn') : t('signUp')}
             </button>
           </form>
-
-          {!isSupabaseMode && mode === 'signin' && (
-            <div className="mt-6 pt-5 border-t border-slate-200 space-y-2">
-              <div className="text-xs font-semibold text-slate-600 mb-2">
-                Multi-Village Test Accounts (click to fill)
-              </div>
-              {DEMO_ACCOUNTS.map(acc => (
-                <button
-                  key={acc.id}
-                  type="button"
-                  onClick={() => {
-                    setEmail(acc.email);
-                    setPassword(acc.password);
-                    setError(null);
-                  }}
-                  className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:border-emerald-600 hover:bg-emerald-50/60 text-left transition-colors cursor-pointer"
-                >
-                  <span className="text-xs font-semibold text-emerald-800 truncate">{acc.full_name}</span>
-                  <span className="text-[11px] font-mono-num text-slate-500 shrink-0">{acc.role}</span>
-                </button>
-              ))}
-            </div>
-          )}
         </div>
       </main>
     </div>

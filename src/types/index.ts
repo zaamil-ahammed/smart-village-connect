@@ -12,12 +12,15 @@ export type BookingStatus = 'Requested' | 'Confirmed' | 'Completed' | 'Cancelled
 
 export type TemplateId = 'civic-heritage' | 'modern-panchayat' | 'community-hub';
 
+export type EmergencyBloodStatus = 'None' | 'Pending Review' | 'Approved' | 'Rejected';
+
 export interface Profile {
   id: string;
   email: string;
   full_name: string;
   role: UserRole;
   village_id: string | null;
+  is_suspended?: boolean;
   created_at: string;
 }
 
@@ -33,6 +36,17 @@ export interface Village {
   description: string;
   settings?: Record<string, unknown>;
   created_by: string;
+  created_at: string;
+}
+
+export interface VillageRequest {
+  id: string;
+  village_name: string;
+  district: string;
+  requester_name: string;
+  requester_contact: string;
+  reason: string;
+  status: 'Pending' | 'Approved' | 'Declined';
   created_at: string;
 }
 
@@ -105,6 +119,25 @@ export interface BloodDonor {
   status: ApprovalStatus;
 }
 
+export interface ShopCategoryRecord {
+  id: string;
+  slug: string;
+  name: string;
+  detail_label: string;
+  created_at: string;
+}
+
+export interface Shop {
+  id: string;
+  village_id: string;
+  shop_name: string;
+  category: string;
+  contacts: string;
+  location: string;
+  subcategory_details?: string;
+  status: ApprovalStatus;
+}
+
 export interface CommunityIssue {
   id: string;
   village_id: string;
@@ -118,6 +151,14 @@ export interface CommunityIssue {
   updated_at: string;
 }
 
+export interface DonorResponseItem {
+  donor_id: string;
+  donor_name: string;
+  blood_group: string;
+  decision: 'Accepted' | 'Declined';
+  responded_at: string;
+}
+
 export interface BloodRequest {
   id: string;
   village_id: string;
@@ -127,6 +168,10 @@ export interface BloodRequest {
   urgency: 'Normal' | 'Urgent' | 'Critical';
   notes: string;
   status: BloodRequestStatus;
+  is_emergency?: boolean;
+  emergency_status?: EmergencyBloodStatus;
+  shared_donor_ids?: string[];
+  donor_responses?: DonorResponseItem[];
   created_at: string;
 }
 
